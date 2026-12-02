@@ -67,6 +67,8 @@ export interface Container {
   exitCode?: number;
   networks?: string[];
   labels?: Record<string, string>;
+  /** A doco-cd scheduled job container: meant to exit between runs. */
+  job: boolean;
 }
 
 export interface Project {
@@ -81,6 +83,12 @@ export interface Project {
   deployment?: string;
   deployedAt?: string;
   containers: Container[];
+  /** From the containers; scheduled job containers only count when their last run failed. */
+  state: 'RUNNING' | 'IDLE' | 'DEGRADED' | 'STOPPED' | 'UNKNOWN';
+  services: number;
+  servicesRunning: number;
+  jobs: number;
+  jobsFailed: number;
 }
 
 export interface StackService {
@@ -143,7 +151,7 @@ export interface InstanceSummary {
   fetchedAt?: string;
   /** Counts are missing when that part could not be fetched. */
   projects?: number;
-  projectsRunning?: number;
+  projectsHealthy?: number;
   services?: number;
   jobs?: number;
   jobsFailing?: number;
@@ -173,7 +181,7 @@ export interface WindowRow {
 export interface Kpis {
   instancesUp: number;
   instances: number;
-  projectsRunning: number;
+  projectsHealthy: number;
   projects: number;
   runs24h: number;
   succeeded24h: number;

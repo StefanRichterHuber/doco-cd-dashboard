@@ -162,8 +162,7 @@ public class TenantViews {
         boolean hasJobs = s.jobs().data() != null;
         return new InstanceSummary(def.id(), def.name(), def.url().toString(), s.connection(), s.swarm(),
                 s.fetchedAt() == null ? null : s.fetchedAt().toString(), hasProjects ? projects.size() : null,
-                hasProjects ? (int) projects.stream().filter(p -> p.status() != null && p.status().startsWith("running"))
-                        .count() : null,
+                hasProjects ? (int) projects.stream().filter(ProjectRow::healthy).count() : null,
                 s.stacks().data() == null ? null : stacks(t, s).size(), hasJobs ? jobs.size() : null,
                 hasJobs ? (int) jobs.stream().filter(TenantViews::jobFailing).count() : null, failed24h, last,
                 def.metricsUrl().isPresent());
@@ -219,7 +218,7 @@ public class TenantViews {
         }
         Kpis kpis = new Kpis(
                 (int) instances.stream().filter(i -> i.connection().state() == Connection.State.UP).count(),
-                instances.size(), instances.stream().mapToInt(i -> zeroIfNull(i.projectsRunning())).sum(),
+                instances.size(), instances.stream().mapToInt(i -> zeroIfNull(i.projectsHealthy())).sum(),
                 instances.stream().mapToInt(i -> zeroIfNull(i.projects())).sum(), lastDay.size(), succeeded, failed,
                 succeeded + failed == 0 ? null : (double) succeeded / (succeeded + failed), running,
                 failingJobs.size());

@@ -60,7 +60,7 @@ export class InstanceCard extends LitElement {
         <dt>Version</dt>
         <dd>${c.version ?? UNKNOWN}</dd>
         <dt>Projects</dt>
-        <dd class="num">${i.projects == null ? UNKNOWN : html`${i.projectsRunning} running of ${i.projects}`}</dd>
+        <dd class="num">${i.projects == null ? UNKNOWN : html`${i.projectsHealthy} healthy of ${i.projects}`}</dd>
         ${i.swarm ? html`<dt>Swarm services</dt><dd class="num">${i.services ?? UNKNOWN}</dd>` : nothing}
         <dt>Jobs</dt>
         <dd class="num">${i.jobs == null

@@ -37,6 +37,13 @@
           "Status": "running(1)",
           "ConfigFiles": "/opt/tool/compose.yaml",
           "Reason": ""
+        },
+        {
+          "ID": "nightly-cleanup",
+          "Name": "nightly-cleanup",
+          "Status": "exited(1)",
+          "ConfigFiles": "/data/repos/docs/cleanup/compose.yaml",
+          "Reason": ""
         }
       ],
       "job_id": "01a2372c-0000-7000-8000-000000000001"

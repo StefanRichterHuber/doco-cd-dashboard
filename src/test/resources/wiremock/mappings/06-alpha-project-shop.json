@@ -65,6 +65,32 @@
             "com.docker.compose.project": "shop-web",
             "com.docker.compose.service": "db"
           }
+        },
+        {
+          "ID": "c5",
+          "Name": "shop-web-backup-1",
+          "Image": "postgres:17",
+          "Project": "shop-web",
+          "Service": "backup",
+          "State": "exited",
+          "Status": "Exited (1) 1 hour ago",
+          "Health": "",
+          "ExitCode": 1,
+          "Networks": [
+            "shop-web_default"
+          ],
+          "Labels": {
+            "cd.doco.metadata.manager": "doco-cd",
+            "cd.doco.source.name": "localhost/git/acme/shop",
+            "cd.doco.deployment.target.sha": "3f1c2a9b8e7d6c5b4a3928170615f4e3d2c1b0a9",
+            "cd.doco.deployment.target.ref": "refs/heads/main",
+            "cd.doco.deployment.name": "shop-web",
+            "cd.doco.deployment.timestamp": "2026-12-02T09:15:00Z",
+            "com.docker.compose.project": "shop-web",
+            "com.docker.compose.service": "backup",
+            "cd.doco.job.enabled": "true",
+            "cd.doco.job.execution_mode": "restart"
+          }
         }
       ],
       "job_id": "01a2372c-0000-7000-8000-000000000001"

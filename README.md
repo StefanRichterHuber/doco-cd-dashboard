@@ -58,7 +58,7 @@ the path.
 
 If the configuration is invalid, the dashboard does not start. It logs every problem at once:
 
-```
+```text
 Invalid dashboard configuration:
  - dashboard.instances.a.url must be an absolute http(s) URL: ftp://nope
  - dashboard.tenants.t.instances: unknown instance 'missing'
@@ -69,13 +69,25 @@ Invalid dashboard configuration:
 ### Environment
 
 | Variable | Purpose |
-|---|---|
+| --- | --- |
 | `QUARKUS_OIDC_AUTH_SERVER_URL` | Issuer URL of the identity provider, e.g. `https://login.example.com/realms/example` |
 | `QUARKUS_OIDC_CLIENT_ID`, `QUARKUS_OIDC_CREDENTIALS_SECRET` | The OIDC client |
 | `QUARKUS_OIDC_ROLES_ROLE_CLAIM_PATH` | Claim that holds the user's groups, when it is not `groups` (or Keycloak's `realm_access/roles`), e.g. `roles` |
 | `QUARKUS_OIDC_ROLES_SOURCE=userinfo` | For providers that put groups only into the userinfo response (also set `QUARKUS_OIDC_AUTHENTICATION_USER_INFO_REQUIRED=true`) |
 | `QUARKUS_HTTP_HOST_VALIDATION_ALLOWED_HOSTS` | Public host name(s); requests for other hosts are refused |
 | `DASHBOARD_CONFIG` | Path of the YAML configuration (default `/config/dashboard.yaml`) |
+
+**Nextcloud** as identity provider (OpenID Connect app): request the groups scope and read the groups from
+userinfo:
+
+```sh
+QUARKUS_OIDC_AUTHENTICATION_SCOPES=profile,email,groups
+QUARKUS_OIDC_ROLES_SOURCE=userinfo
+QUARKUS_OIDC_AUTHENTICATION_USER_INFO_REQUIRED=true
+```
+
+If a user ends up on the "No tenant" page, that page lists the groups the dashboard received and the claims in the
+ID token, so you can see what is missing.
 
 The dashboard trusts `X-Forwarded-*` and `Forwarded` headers. The reverse proxy in front of it must set them, so the
 redirect URI sent to the identity provider uses the public URL.
@@ -88,7 +100,7 @@ settings, to keep API keys and tokens out of the file.
 See [examples/dashboard.yaml](examples/dashboard.yaml) for a commented example.
 
 | Key | Default | Meaning |
-|---|---|---|
+| --- | --- | --- |
 | `refresh-interval` | `15s` | How often each instance is asked for its state |
 | `metrics-retention` | `24h` | How long metric samples are kept for the charts |
 | `admin-groups` | – | Groups that are admin in every tenant |
@@ -127,7 +139,7 @@ everywhere. Users who belong to no tenant see a "no access" page. Tenants a user
 "not found", just like tenants that do not exist.
 
 | Dashboard role | May |
-|---|---|
+| --- | --- |
 | viewer | See everything of the tenant |
 | operator | ... and start, stop, restart, recreate projects; scale, restart, run stack services; run jobs; deploy repositories |
 | admin | ... and remove projects and stacks; compact Git mirrors |
@@ -139,7 +151,7 @@ The dashboard uses one doco-cd API key per instance for all its users. That key'
 whatever their dashboard role. Give it only what your users need:
 
 | Use | doco-cd key |
-|---|---|
+| --- | --- |
 | Viewing only | `role: inspect` |
 | Viewers and operators | `role: write` |
 | Including removal of projects and stacks | `role: full` |
@@ -154,7 +166,7 @@ dashboard says which one, both on the page that needs it and in the health check
 All of them are on the management port 9000.
 
 | Endpoint | Checks |
-|---|---|
+| --- | --- |
 | `/q/health/live` | The dashboard is running |
 | `/q/health/ready` | The configuration is valid (and the dependencies, with `health.dependencies-in-readiness: true`) |
 | `/q/health/well`, `/q/health/group/dependencies` | One entry per doco-cd instance and per Git repository |

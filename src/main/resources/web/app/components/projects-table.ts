@@ -1,6 +1,6 @@
 // Compose projects of an instance with their state, source and actions.
 import { LitElement, css, html, nothing } from 'lit';
-import { projectVariant, shared } from './shared';
+import { projectBadge, shared } from './shared';
 import type { Can, Project } from '../api';
 import { sha } from '../format';
 import { deleteProject, projectAction } from './actions';
@@ -72,7 +72,7 @@ export class ProjectsTable extends LitElement {
                 return html`<tr>
                   <td class="name"><a href=${href}>${p.name}</a>
                     ${p.deployment && p.deployment !== p.name ? html`<div class="muted small">${p.deployment}</div>` : nothing}</td>
-                  <td><dcd-status variant=${projectVariant(p.status)} label=${p.status ?? 'unknown'}></dcd-status></td>
+                  <td title=${p.status ? `docker compose: ${p.status}` : ''}><dcd-status variant=${projectBadge(p).variant} label=${projectBadge(p).label}></dcd-status></td>
                   ${multiContext ? html`<td>${p.context}</td>` : nothing}
                   <td class="wrap">${p.repository ?? html`<span class="muted">not deployed by doco-cd</span>`}
                     ${p.reference ? html`<div class="muted small">${p.reference}</div>` : nothing}</td>

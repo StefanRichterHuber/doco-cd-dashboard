@@ -52,6 +52,8 @@ public class InstanceMonitor {
     public static final String LABEL_REFERENCE = "cd.doco.deployment.target.ref";
     public static final String LABEL_DEPLOYMENT = "cd.doco.deployment.name";
     public static final String LABEL_TIMESTAMP = "cd.doco.deployment.timestamp";
+    /** Set on containers of doco-cd scheduled jobs. */
+    public static final String LABEL_JOB = "cd.doco.job.enabled";
 
     private static final int RUN_LIMIT = 200;
 
@@ -242,9 +244,9 @@ public class InstanceMonitor {
                 .sorted(Comparator.comparing(c -> c.service() == null ? "" : c.service()))
                 .map(c -> new ContainerRow(c.id(), c.name(), c.service(), c.image(), c.state(), c.status(),
                         c.health() == null || c.health().isBlank() ? null : c.health(), c.exitCode(), c.networks(),
-                        mask(c.labels())))
+                        mask(c.labels()), c.labels() != null && "true".equalsIgnoreCase(c.labels().get(LABEL_JOB))))
                 .toList();
-        return new ProjectRow(context, p.name(), p.status(), p.configFiles(),
+        return ProjectRow.of(context, p.name(), p.status(), p.configFiles(),
                 p.reason() == null || p.reason().isBlank() ? null : p.reason(), doco.get(LABEL_REPOSITORY),
                 doco.get(LABEL_REVISION), doco.get(LABEL_REFERENCE), doco.get(LABEL_DEPLOYMENT),
                 doco.get(LABEL_TIMESTAMP), rows);

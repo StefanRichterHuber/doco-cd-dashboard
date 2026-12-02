@@ -1,5 +1,6 @@
 // Styles and status mappings shared by the components.
 import { css } from 'lit';
+import type { Container, Project } from '../api';
 
 export const shared = css`
   :host {
@@ -154,11 +155,48 @@ export function containerVariant(state: string | undefined, health: string | und
   }
 }
 
-/** wa-badge variant of a project status as docker compose ls reports it, e.g. "running(2)" or "exited(1)". */
-export function projectVariant(status: string | undefined): string {
-  if (!status) return 'neutral';
-  const parts = status.split(',').map((s) => s.trim());
-  if (parts.every((p) => p.startsWith('running'))) return 'success';
-  if (parts.some((p) => p.startsWith('running'))) return 'warning';
-  return 'danger';
+/** Badge of a project: from its services, with scheduled job containers counted apart (they exit between runs). */
+export function projectBadge(p: Project): { variant: string; label: string } {
+  const jobs = p.jobs === 1 ? '1 job' : `${p.jobs} jobs`;
+  const failed = p.jobsFailed === 1 ? 'job failed' : `${p.jobsFailed} jobs failed`;
+  const services =
+    p.servicesRunning === p.services ? `running(${p.services})`
+    : p.servicesRunning === 0 ? `stopped(${p.services})`
+    : `running(${p.servicesRunning} of ${p.services})`;
+  const withJobs = (label: string) =>
+    p.jobsFailed > 0 ? `${label} · ${failed}` : p.jobs > 0 ? `${label} + ${jobs}` : label;
+  switch (p.state) {
+    case 'RUNNING':
+      return { variant: 'success', label: withJobs(services) };
+    case 'IDLE':
+      return { variant: 'success', label: p.jobs === 1 ? 'scheduled job' : `${p.jobs} scheduled jobs` };
+    case 'DEGRADED':
+      return { variant: 'warning', label: p.services === 0 ? failed : withJobs(services) };
+    case 'STOPPED':
+      return { variant: 'danger', label: withJobs(services) };
+    default:
+      return { variant: 'neutral', label: p.status ?? 'unknown' };
+  }
+}
+
+/** Badge of a container; a scheduled job container that exited with code 0 completed its run. */
+export function containerBadge(c: Container): { variant: string; label: string } {
+  if (c.job) {
+    switch (c.state) {
+      case 'running':
+        return { variant: 'brand', label: 'job running' };
+      case 'created':
+        return { variant: 'neutral', label: 'job, not run yet' };
+      case 'exited':
+        return c.exitCode === 0 || c.exitCode == null
+          ? { variant: 'success', label: 'job completed' }
+          : { variant: 'danger', label: 'job failed' };
+      default:
+        return { variant: 'danger', label: `job ${c.state ?? 'unknown'}` };
+    }
+  }
+  return {
+    variant: containerVariant(c.state, c.health),
+    label: [c.state, c.health].filter(Boolean).join(', ') || 'unknown',
+  };
 }

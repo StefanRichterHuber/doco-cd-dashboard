@@ -33,7 +33,7 @@ public final class Views {
     /** Counts are null when that part could not be fetched (for example, the API key lacks the permission). */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record InstanceSummary(String id, String name, String url, Connection connection, boolean swarm,
-            String fetchedAt, Integer projects, Integer projectsRunning, Integer services, Integer jobs,
+            String fetchedAt, Integer projects, Integer projectsHealthy, Integer services, Integer jobs,
             Integer jobsFailing, int runsFailed24h, Run lastRun, boolean metrics) {
     }
 
@@ -47,7 +47,7 @@ public final class Views {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Kpis(int instancesUp, int instances, int projectsRunning, int projects, int runs24h,
+    public record Kpis(int instancesUp, int instances, int projectsHealthy, int projects, int runs24h,
             int succeeded24h, int failed24h, Double successRate, int runningNow, int jobsFailing) {
     }
 

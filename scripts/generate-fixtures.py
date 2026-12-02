@@ -84,7 +84,10 @@ mapping('alpha-projects', 'GET', urlPath='/alpha/v1/api/projects', req_headers=k
     {'ID': 'shop-web', 'Name': 'shop-web', 'Status': 'running(2)', 'ConfigFiles': '/data/repos/shop/compose.yaml', 'Reason': ''},
     {'ID': 'docs-site', 'Name': 'docs-site', 'Status': 'exited(1)', 'ConfigFiles': '/data/repos/docs/compose.yaml', 'Reason': ''},
     {'ID': 'manual-tool', 'Name': 'manual-tool', 'Status': 'running(1)', 'ConfigFiles': '/opt/tool/compose.yaml', 'Reason': ''},
+    # only a scheduled job container, which exits between runs (like a cleanup cron job)
+    {'ID': 'nightly-cleanup', 'Name': 'nightly-cleanup', 'Status': 'exited(1)', 'ConfigFiles': '/data/repos/docs/cleanup/compose.yaml', 'Reason': ''},
 ]))
+JOB = {'cd.doco.job.enabled': 'true', 'cd.doco.job.execution_mode': 'restart'}
 def labels(repo, sha, name, extra=None):
     l = {'cd.doco.metadata.manager': 'doco-cd', 'cd.doco.source.name': repo, 'cd.doco.deployment.target.sha': sha,
          'cd.doco.deployment.target.ref': 'refs/heads/main', 'cd.doco.deployment.name': name,
@@ -98,6 +101,15 @@ mapping('alpha-project-shop', 'GET', urlPath='/alpha/v1/api/project/shop-web', r
     {'ID': 'c2', 'Name': 'shop-web-db-1', 'Image': 'postgres:17', 'Project': 'shop-web', 'Service': 'db', 'State': 'running',
      'Status': 'Up 2 days', 'Health': '', 'ExitCode': 0, 'Networks': ['shop-web_default'],
      'Labels': labels(SHOP, SHOP_SHA, 'shop-web', {'com.docker.compose.service': 'db'})},
+    # scheduled job container whose last run failed (see the shop-web-backup-1 job)
+    {'ID': 'c5', 'Name': 'shop-web-backup-1', 'Image': 'postgres:17', 'Project': 'shop-web', 'Service': 'backup', 'State': 'exited',
+     'Status': 'Exited (1) 1 hour ago', 'Health': '', 'ExitCode': 1, 'Networks': ['shop-web_default'],
+     'Labels': labels(SHOP, SHOP_SHA, 'shop-web', {'com.docker.compose.service': 'backup', **JOB})},
+]))
+mapping('alpha-project-cleanup', 'GET', urlPath='/alpha/v1/api/project/nightly-cleanup', req_headers=key('alpha-key'), json_body=env([
+    {'ID': 'c6', 'Name': 'nightly-cleanup-cleanup-1', 'Image': 'docker:29-cli', 'Project': 'nightly-cleanup', 'Service': 'cleanup',
+     'State': 'exited', 'Status': 'Exited (0) 9 hours ago', 'Health': '', 'ExitCode': 0, 'Networks': ['nightly-cleanup_default'],
+     'Labels': labels(DOCS, DOCS_SHA, 'nightly-cleanup', {'com.docker.compose.service': 'cleanup', **JOB})},
 ]))
 mapping('alpha-project-docs', 'GET', urlPath='/alpha/v1/api/project/docs-site', req_headers=key('alpha-key'), json_body=env([
     {'ID': 'c3', 'Name': 'docs-site-web-1', 'Image': 'nginx:1.29', 'Project': 'docs-site', 'Service': 'web', 'State': 'exited',

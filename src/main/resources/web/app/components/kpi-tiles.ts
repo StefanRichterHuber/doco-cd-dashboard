@@ -55,10 +55,10 @@ export class KpiTiles extends LitElement {
         tip: 'doco-cd instances whose health and API answer',
       },
       {
-        label: 'Projects running',
-        value: `${k.projectsRunning} / ${k.projects}`,
+        label: 'Projects healthy',
+        value: `${k.projectsHealthy} / ${k.projects}`,
         detail: 'Compose projects',
-        tip: 'Compose projects with all containers running',
+        tip: 'Compose projects whose services all run; scheduled jobs count unless their last run failed',
       },
       {
         label: 'Runs (24 h)',

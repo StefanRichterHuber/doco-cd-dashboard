@@ -30,9 +30,9 @@ export abstract class LiveElement<T> extends LitElement {
   /** API path of the page's data, relative to the base URL. */
   protected abstract path(): string;
 
-  /** Whether an event concerns this page; default: everything of the tenant. */
-  protected relevant(_event: LiveEvent): boolean {
-    return true;
+  /** Whether an event concerns this page; default: every change of the tenant except new metric samples. */
+  protected relevant(event: LiveEvent): boolean {
+    return event.type !== 'metrics';
   }
 
   connectedCallback() {

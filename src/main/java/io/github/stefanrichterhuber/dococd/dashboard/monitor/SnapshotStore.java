@@ -22,8 +22,11 @@ public class SnapshotStore {
         return snapshots.getOrDefault(instance, InstanceSnapshot.empty(instance));
     }
 
+    /** Stores the snapshot; browsers are told only when it shows something new, so open pages do not poll. */
     public void put(InstanceSnapshot snapshot) {
-        snapshots.put(snapshot.instance(), snapshot);
-        events.publish("instance", snapshot.instance());
+        InstanceSnapshot previous = snapshots.put(snapshot.instance(), snapshot);
+        if (!snapshot.sameContentAs(previous)) {
+            events.publish("instance", snapshot.instance());
+        }
     }
 }

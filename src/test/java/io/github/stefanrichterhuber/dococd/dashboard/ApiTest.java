@@ -62,7 +62,9 @@ class ApiTest {
                 .body("instances", hasSize(2))
                 .body("instances.find { it.id == 'alpha' }.connection.state", is("UP"))
                 .body("instances.find { it.id == 'alpha' }.connection.version", is("v0.139.0"))
-                .body("instances.find { it.id == 'alpha' }.projects", is(3))
+                .body("instances.find { it.id == 'alpha' }.projects", is(4))
+                // manual-tool runs, nightly-cleanup only has a job that exited 0; shop-web's job failed, docs-site is down
+                .body("instances.find { it.id == 'alpha' }.projectsHealthy", is(2))
                 // beta's key lacks projects:inspect: reachable, but degraded
                 .body("instances.find { it.id == 'beta' }.connection.state", is("DEGRADED"))
                 .body("instances.find { it.id == 'beta' }.swarm", is(true))
@@ -85,6 +87,25 @@ class ApiTest {
         given().get("/api/t/acme/i/alpha").then().statusCode(200)
                 .body("stacks.error", is("not a Swarm instance"))
                 .body("projects.data.name", hasItem("manual-tool"));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void scheduledJobContainersDoNotCountAsStopped() {
+        given().get("/api/t/acme/i/alpha").then().statusCode(200)
+                .body("projects.data.find { it.name == 'nightly-cleanup' }.state", is("IDLE"))
+                .body("projects.data.find { it.name == 'nightly-cleanup' }.jobs", is(1))
+                .body("projects.data.find { it.name == 'nightly-cleanup' }.services", is(0))
+                .body("projects.data.find { it.name == 'manual-tool' }.state", is("RUNNING"))
+                .body("projects.data.find { it.name == 'docs-site' }.state", is("STOPPED"))
+                // all services run, but the backup job's last run exited with 1
+                .body("projects.data.find { it.name == 'shop-web' }.state", is("DEGRADED"))
+                .body("projects.data.find { it.name == 'shop-web' }.services", is(2))
+                .body("projects.data.find { it.name == 'shop-web' }.servicesRunning", is(2))
+                .body("projects.data.find { it.name == 'shop-web' }.jobsFailed", is(1));
+        given().get("/api/t/acme/i/alpha/projects/nightly-cleanup").then().statusCode(200)
+                .body("project.state", is("IDLE"))
+                .body("project.containers[0].job", is(true));
     }
 
     @Test

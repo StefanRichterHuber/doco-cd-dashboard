@@ -1,7 +1,7 @@
 // One Compose project: source, containers with state, labels and networks, actions and recent runs.
 import { css, html, nothing } from 'lit';
 import { LiveElement } from './live-element';
-import { containerVariant, projectVariant, shared } from './shared';
+import { containerBadge, projectBadge, shared } from './shared';
 import { enc, query, type ProjectView } from '../api';
 import type { LiveEvent } from '../live';
 import { dateTime, sha } from '../format';
@@ -67,7 +67,8 @@ export class ProjectPage extends LiveElement<ProjectView> {
     return html`<div class="stack">
       <h1>
         <wa-icon name="cubes"></wa-icon> ${p.name}
-        ${p.status ? html`<dcd-status variant=${projectVariant(p.status)} label=${p.status}></dcd-status>` : nothing}
+        <span title=${p.status ? `docker compose: ${p.status}` : ''}>
+          <dcd-status variant=${projectBadge(p).variant} label=${projectBadge(p).label}></dcd-status></span>
         ${this.loading ? html`<wa-spinner></wa-spinner>` : nothing}
       </h1>
       ${d.error ? html`<wa-callout variant="warning">${d.error}</wa-callout>` : nothing}
@@ -104,9 +105,8 @@ export class ProjectPage extends LiveElement<ProjectView> {
               <tbody>
                 ${p.containers.map(
                   (c) => html`<tr>
-                    <td><strong>${c.service ?? c.name}</strong><div class="muted small">${c.name}</div></td>
-                    <td><dcd-status variant=${containerVariant(c.state, c.health)}
-                      label=${[c.state, c.health].filter(Boolean).join(', ') || 'unknown'}></dcd-status>
+                    <td><strong>${c.service ?? c.name}</strong>${c.job ? html` <span class="muted small">scheduled job</span>` : nothing}<div class="muted small">${c.name}</div></td>
+                    <td><dcd-status variant=${containerBadge(c).variant} label=${containerBadge(c).label}></dcd-status>
                       ${c.state === 'exited' && c.exitCode != null ? html`<div class="muted small">exit code ${c.exitCode}</div>` : nothing}</td>
                     <td class="mono wrap">${c.image ?? '–'}</td>
                     <td class="small">${c.status ?? ''}</td>

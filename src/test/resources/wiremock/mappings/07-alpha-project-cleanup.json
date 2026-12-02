@@ -1,0 +1,50 @@
+{
+  "name": "alpha-project-cleanup",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha/v1/api/project/nightly-cleanup",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": [
+        {
+          "ID": "c6",
+          "Name": "nightly-cleanup-cleanup-1",
+          "Image": "docker:29-cli",
+          "Project": "nightly-cleanup",
+          "Service": "cleanup",
+          "State": "exited",
+          "Status": "Exited (0) 9 hours ago",
+          "Health": "",
+          "ExitCode": 0,
+          "Networks": [
+            "nightly-cleanup_default"
+          ],
+          "Labels": {
+            "cd.doco.metadata.manager": "doco-cd",
+            "cd.doco.source.name": "localhost/git/acme/docs",
+            "cd.doco.deployment.target.sha": "b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7",
+            "cd.doco.deployment.target.ref": "refs/heads/main",
+            "cd.doco.deployment.name": "nightly-cleanup",
+            "cd.doco.deployment.timestamp": "2026-12-02T09:15:00Z",
+            "com.docker.compose.project": "nightly-cleanup",
+            "com.docker.compose.service": "cleanup",
+            "cd.doco.job.enabled": "true",
+            "cd.doco.job.execution_mode": "restart"
+          }
+        }
+      ],
+      "job_id": "01a2372c-0000-7000-8000-000000000001"
+    }
+  }
+}
