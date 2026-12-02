@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Flow;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -142,9 +143,10 @@ public class LogsClient {
         LogsDef logs = def.logs().orElseThrow();
         URI uri = uri(logs, "/select/logsql/tail", logsql(f));
         return Multi.createFrom().emitter(emitter -> {
+            AtomicBoolean terminated = new AtomicBoolean();
             LineSubscriber lines = new LineSubscriber(line -> {
                 LogLine parsed = parse(line);
-                if (parsed != null) {
+                if (parsed != null && !terminated.get()) {
                     emitter.emit(parsed);
                 }
             });
@@ -152,7 +154,17 @@ public class LogsClient {
             var future = client(def).sendAsync(request, info -> info.statusCode() == 200
                     ? BodySubscribers.fromLineSubscriber(lines)
                     : BodySubscribers.discarding());
+            // Registered before the outcome is handled: once the subscriber has gone (browser closed the stream,
+            // live mode off, filter changed), the request ends with "subscription cancelled", which is no error.
+            emitter.onTermination(() -> {
+                terminated.set(true);
+                lines.cancel();
+                future.cancel(true);
+            });
             future.whenComplete((response, error) -> {
+                if (terminated.get() || emitter.isCancelled()) {
+                    return;
+                }
                 if (error != null) {
                     emitter.fail(new IllegalStateException(
                             "VictoriaLogs not reachable: " + DocoCdClients.rootMessage(error)));
@@ -161,10 +173,6 @@ public class LogsClient {
                 } else {
                     emitter.complete();
                 }
-            });
-            emitter.onTermination(() -> {
-                lines.cancel();
-                future.cancel(true);
             });
         }, BackPressureStrategy.DROP);
     }
