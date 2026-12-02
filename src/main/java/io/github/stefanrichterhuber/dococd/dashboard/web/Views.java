@@ -9,6 +9,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.doco.model.ScheduledJob;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.StackService;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.SyncWindowReport;
 import io.github.stefanrichterhuber.dococd.dashboard.git.RepoStatus;
+import io.github.stefanrichterhuber.dococd.dashboard.logs.LogsClient.LogLine;
 import io.github.stefanrichterhuber.dococd.dashboard.metrics.MetricsStore.MetricsView;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.Connection;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.ProjectRow;
@@ -67,8 +68,20 @@ public final class Views {
             Section<SyncWindowReport> syncWindows, Section<List<Run>> runs) {
     }
 
+    /** logs: whether the instance has a log store for this project's context (the Logs card). */
     public record ProjectView(TenantRef tenant, Can can, InstanceRef instance, ProjectRow project, boolean live,
-            String error, List<RunRow> runs) {
+            String error, List<RunRow> runs, boolean logs) {
+    }
+
+    /** Log lines of a project in a time window, oldest first; query is the LogsQL that was run. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record LogPage(String query, String from, String to, List<LogLine> lines, boolean truncated,
+            String error) {
+    }
+
+    /** An element of the live log stream: type line (with line), ping, or error (the stream has ended). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record LogEvent(String type, LogLine line, String error) {
     }
 
     public record StackView(TenantRef tenant, Can can, InstanceRef instance, String stack,

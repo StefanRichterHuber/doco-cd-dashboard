@@ -13,6 +13,7 @@ import './stacks-table';
 import './jobs-table';
 import './sync-windows';
 import './metrics-panel';
+import './logs-panel';
 import './overview-page';
 import './runs-page';
 import './instance-page';

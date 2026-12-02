@@ -56,6 +56,9 @@ public interface DashboardConfig {
         /** Prometheus endpoint of doco-cd's METRICS_PORT, e.g. http://doco-cd:9120/metrics. Optional. */
         Optional<String> metricsUrl();
 
+        /** Where the container logs of this instance's host are stored (VictoriaLogs). Optional. */
+        Optional<Logs> logs();
+
         /** Docker contexts to query on this instance. */
         @WithDefault("default")
         List<String> contexts();
@@ -73,6 +76,18 @@ public interface DashboardConfig {
         Duration actionTimeout();
 
         Tls tls();
+    }
+
+    /**
+     * A VictoriaLogs store with the container logs of the instance's host, as shipped by a log agent (e.g. Vector)
+     * with the fields host, project and service (Compose project and service), plus level, stream and container.
+     */
+    interface Logs {
+        /** Base URL of VictoriaLogs, e.g. http://victorialogs:9428. */
+        String url();
+
+        /** Value of the host field for this instance's host (its default Docker context). */
+        String host();
     }
 
     enum SwarmMode {

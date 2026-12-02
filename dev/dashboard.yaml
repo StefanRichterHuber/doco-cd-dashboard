@@ -14,6 +14,9 @@ dashboard:
       url: http://localhost:${quarkus.wiremock.devservices.port}/alpha
       api-key: alpha-key
       metrics-url: http://localhost:${quarkus.wiremock.devservices.port}/alpha-metrics/metrics
+      logs:
+        url: http://localhost:${quarkus.wiremock.devservices.port}/alpha-logs
+        host: alpha-host
     beta:
       name: Beta (fake, Swarm)
       url: http://localhost:${quarkus.wiremock.devservices.port}/beta

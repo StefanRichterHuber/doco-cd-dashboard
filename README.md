@@ -26,6 +26,7 @@ repositories they deploy. Tenants and OpenID Connect groups decide who sees what
   - "Deploy now" asks doco-cd to poll the repository once.
   - Admins: Git mirror compaction.
 - **Metrics**: charts from doco-cd's Prometheus endpoint (deployments, durations, polls, webhooks, job runs, mirror size), kept in memory.
+- **Logs** (optional): container logs of a project from a [VictoriaLogs](https://docs.victoriametrics.com/victorialogs/) store, filtered by service, level and text, over the last 15 minutes to 14 days, or followed live. See [Logs](#logs).
 - **Health checks** for the dashboard and its dependencies: is every doco-cd instance reachable with a valid key, and is every Git repository reachable (with optional tokens for private repositories).
 - **Live updates** in the browser via server-sent events. **Audit log** of every action.
 
@@ -110,6 +111,8 @@ See [examples/dashboard.yaml](examples/dashboard.yaml) for a commented example.
 | `.url` | required | doco-cd's `HTTP_PORT` base URL, without `/v1` |
 | `.api-key` / `.api-key-file` | one required | API key from doco-cd's `API_KEYS` |
 | `.metrics-url` | – | doco-cd's `METRICS_PORT` endpoint, e.g. `http://doco-cd:9120/metrics`; enables the Metrics tab and the version display |
+| `.logs.url` | – | VictoriaLogs base URL, e.g. `http://victorialogs:9428`; enables the Logs card of the projects (see [Logs](#logs)) |
+| `.logs.host` | required with `.logs.url` | Value of the `host` field for this instance's host |
 | `.contexts` | `[default]` | Docker contexts doco-cd manages on this host |
 | `.swarm` | `auto` | `auto`, `true` or `false`: whether to show stacks |
 | `.timeout` / `.action-timeout` | `10s` / `120s` | For reading state / for actions |
@@ -193,7 +196,56 @@ The Connections page shows the same results to tenant admins, for the instances 
   with `quarkus.log.category."audit".handlers` if you keep audit logs separately.
 - Git tokens are used only by the dashboard (health check, current revision, drift). doco-cd's poll API has no
   per-repository credentials, so for private repositories doco-cd still needs its own `GIT_ACCESS_TOKEN`.
-- doco-cd's API does not expose container logs, so the dashboard has none either.
+- doco-cd's API does not expose container logs. The Logs card reads them from a separate log store, with a query
+  the dashboard builds from the user's filters (never raw LogsQL from the browser), always limited to one project
+  the user's tenant can see.
+
+## Logs
+
+doco-cd has no log API, so container logs come from a log store. The dashboard reads
+[VictoriaLogs](https://docs.victoriametrics.com/victorialogs/) and expects these fields on every line, as a log
+agent such as [Vector](https://vector.dev) (`docker_logs` source) can set them:
+
+| Field | Value |
+| --- | --- |
+| `_msg`, `_time` | The line and its time |
+| `host` | The Docker host; `instances.<id>.logs.host` selects it |
+| `project`, `service` | The labels `com.docker.compose.project` and `com.docker.compose.service` |
+| `container`, `stream` | Container name, `stdout` or `stderr` |
+| `level` | `error`, `warn`, `info`, `debug` or `unknown` (optional; parsed from the line by the agent) |
+
+A Vector transform that sets them from the `docker_logs` source:
+
+```yaml
+transforms:
+  shaped:
+    type: remap
+    inputs: [docker]
+    source: |
+      .host = "my-docker-host"
+      .project = string(.label."com.docker.compose.project") ?? "none"
+      .service = string(.label."com.docker.compose.service") ?? string(.container_name) ?? "unknown"
+      .container = del(.container_name)
+      del(.label)
+sinks:
+  victorialogs:
+    type: elasticsearch
+    inputs: [shaped]
+    endpoints: ["http://victorialogs:9428/insert/elasticsearch/"]
+    api_version: v8
+    healthcheck:
+      enabled: false
+    query:
+      _msg_field: message
+      _time_field: timestamp
+      _stream_fields: host,project,service
+```
+
+The Logs card shows up to 500 lines of the chosen time range (the newest, when there are more) and its LogsQL query,
+for the VictoriaLogs web UI. **Live** appends new lines as VictoriaLogs receives them, a few seconds late
+(`/select/logsql/tail`, relayed as server-sent events); at most 2000 lines stay in the browser. The log store only
+covers the host of the instance's first Docker context: projects of other contexts have no Logs card.
+VictoriaLogs has no authentication of its own; keep it on a private network.
 
 ## Development
 

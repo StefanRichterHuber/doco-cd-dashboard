@@ -3,7 +3,9 @@ package io.github.stefanrichterhuber.dococd.dashboard;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
@@ -20,12 +22,18 @@ import static org.hamcrest.Matchers.nullValue;
 
 import jakarta.inject.Inject;
 
+import java.time.Duration;
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.github.tomakehurst.wiremock.client.WireMock;
 
+import io.github.stefanrichterhuber.dococd.dashboard.config.Registry;
 import io.github.stefanrichterhuber.dococd.dashboard.git.GitRepoProbe;
+import io.github.stefanrichterhuber.dococd.dashboard.logs.LogsClient;
+import io.github.stefanrichterhuber.dococd.dashboard.logs.LogsClient.LogFilter;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.InstanceMonitor;
 import io.quarkiverse.wiremock.devservice.ConnectWireMock;
 import io.quarkus.test.junit.QuarkusTest;
@@ -45,6 +53,12 @@ class ApiTest {
 
     @Inject
     GitRepoProbe git;
+
+    @Inject
+    LogsClient logs;
+
+    @Inject
+    Registry registry;
 
     @BeforeEach
     void refresh() {
@@ -262,5 +276,68 @@ class ApiTest {
         given().accept("text/html").get("/").then().statusCode(200).body(containsString("No tenant for nobody"));
         given().get("/api/t/acme/i/alpha/metrics").then().statusCode(404).body("error", is("Not found"))
                 .body("permission", nullValue());
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void projectsShowTheirLogsOldestFirst() {
+        given().get("/api/t/acme/i/alpha/projects/shop-web").then().statusCode(200).body("logs", is(true));
+        given().queryParam("service", "app").queryParam("level", "error", "info").queryParam("q", "say \"hi\"")
+                .queryParam("range", "6h")
+                .get("/api/t/acme/i/alpha/projects/shop-web/logs").then().statusCode(200)
+                .body("error", nullValue())
+                .body("truncated", is(false))
+                .body("lines", hasSize(3))
+                .body("lines[0].message", is("checkpoint complete"))
+                .body("lines[2].message", is("ERROR payment provider timed out"))
+                .body("lines[2].level", is("error"))
+                .body("lines[2].stream", is("stderr"))
+                .body("query", containsString(
+                        "host:=\"alpha-host\" project:=\"shop-web\" service:=\"app\" level:in(\"error\", \"info\") i(\"say \\\"hi\\\"\")"));
+        wiremock.verifyThat(1, getRequestedFor(urlPathEqualTo("/alpha-logs/select/logsql/query"))
+                .withQueryParam("query", containing("| sort by (_time desc) | limit 501")));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void aLimitKeepsTheNewestLines() {
+        given().get("/api/t/acme/i/alpha/projects/shop-web/logs?limit=2").then().statusCode(200)
+                .body("truncated", is(true))
+                .body("lines.message", org.hamcrest.Matchers.contains("GET /cart 200 12ms",
+                        "ERROR payment provider timed out"));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void logFiltersAreValidated() {
+        given().get("/api/t/acme/i/alpha/projects/shop-web/logs?level=fatal").then().statusCode(400);
+        given().get("/api/t/acme/i/alpha/projects/shop-web/logs?range=2y").then().statusCode(400);
+        given().get("/api/t/acme/i/alpha/projects/shop-web/logs?end=yesterday").then().statusCode(400);
+        given().queryParam("q", "x".repeat(201)).get("/api/t/acme/i/alpha/projects/shop-web/logs").then()
+                .statusCode(400);
+        // the log store only holds the host of the default context
+        given().get("/api/t/acme/i/alpha/projects/shop-web/logs?context=remote").then().statusCode(404);
+        wiremock.verifyThat(0, anyRequestedFor(urlPathMatching("/alpha-logs/.*")));
+    }
+
+    @Test
+    @TestSecurity(user = "ops", roles = "shop-ops")
+    void restrictedTenantsOnlySeeLogsOfTheirProjects() {
+        given().get("/api/t/shop-team/i/alpha/projects/shop-web/logs").then().statusCode(200)
+                .body("lines", hasSize(3));
+        given().get("/api/t/shop-team/i/alpha/projects/docs-site/logs").then().statusCode(404);
+        given().get("/api/t/shop-team/i/alpha/projects/docs-site/logs/stream").then().statusCode(404);
+        wiremock.verifyThat(0, getRequestedFor(urlPathMatching("/alpha-logs/.*"))
+                .withQueryParam("query", containing("docs-site")));
+    }
+
+    @Test
+    void theLiveTailForwardsNewLines() {
+        var alpha = registry.instance("alpha").orElseThrow();
+        List<LogsClient.LogLine> lines = logs.tail(alpha, new LogFilter("alpha-host", "shop-web", null, List.of(), null))
+                .collect().asList().await().atMost(Duration.ofSeconds(10));
+        org.junit.jupiter.api.Assertions.assertEquals(List.of("slow query: 1200ms", "GET / 200"),
+                lines.stream().map(LogsClient.LogLine::message).toList());
+        org.junit.jupiter.api.Assertions.assertEquals("warn", lines.getFirst().level());
     }
 }

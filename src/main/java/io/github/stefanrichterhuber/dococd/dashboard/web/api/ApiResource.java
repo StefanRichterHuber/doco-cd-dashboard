@@ -2,6 +2,7 @@ package io.github.stefanrichterhuber.dococd.dashboard.web.api;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 
 import jakarta.inject.Inject;
 import jakarta.ws.rs.DELETE;
@@ -20,6 +21,7 @@ import org.jboss.resteasy.reactive.RestStreamElementType;
 import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
 
 import io.github.stefanrichterhuber.dococd.dashboard.doco.DocoCdException;
+import io.github.stefanrichterhuber.dococd.dashboard.logs.LogsClient;
 import io.github.stefanrichterhuber.dococd.dashboard.web.ActionService.ActionException;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.ErrorBody;
 
@@ -60,6 +62,9 @@ public class ApiResource {
 
     @Inject
     LiveEvents events;
+
+    @Inject
+    LogsClient logs;
 
     @GET
     @Path("/me")
@@ -109,6 +114,40 @@ public class ApiResource {
     public Views.ProjectView project(@PathParam("tenant") String tenant, @PathParam("instance") String instance,
             @PathParam("project") String project, @QueryParam("context") String context) {
         return views.project(viewer(tenant, instance), instance, project, context);
+    }
+
+    /** Log lines of a project in a time window; level may repeat. */
+    @GET
+    @Path("/t/{tenant}/i/{instance}/projects/{project}/logs")
+    public Views.LogPage projectLogs(@PathParam("tenant") String tenant, @PathParam("instance") String instance,
+            @PathParam("project") String project, @QueryParam("context") String context,
+            @QueryParam("service") String service, @QueryParam("level") List<String> level,
+            @QueryParam("q") String q, @QueryParam("range") String range, @QueryParam("end") String end,
+            @QueryParam("limit") Integer limit) {
+        var scope = views.logScope(viewer(tenant, instance), instance, project, context, service, level, q);
+        return views.logs(scope, range, end, limit);
+    }
+
+    /**
+     * Server-sent events: new log lines of a project as they arrive, plus a keep-alive ping. An error element ends
+     * the stream (log store unreachable or the stream closed); the browser then stops listening.
+     */
+    @GET
+    @Path("/t/{tenant}/i/{instance}/projects/{project}/logs/stream")
+    @Produces(MediaType.SERVER_SENT_EVENTS)
+    @RestStreamElementType(MediaType.APPLICATION_JSON)
+    public Multi<Views.LogEvent> projectLogStream(@PathParam("tenant") String tenant,
+            @PathParam("instance") String instance, @PathParam("project") String project,
+            @QueryParam("context") String context, @QueryParam("service") String service,
+            @QueryParam("level") List<String> level, @QueryParam("q") String q) {
+        var scope = views.logScope(viewer(tenant, instance), instance, project, context, service, level, q);
+        Multi<Views.LogEvent> lines = logs.tail(scope.instance(), scope.filter())
+                .map(l -> new Views.LogEvent("line", l, null))
+                .onCompletion().continueWith(new Views.LogEvent("error", null, "The log stream was closed."))
+                .onFailure().recoverWithItem(e -> new Views.LogEvent("error", null, e.getMessage()));
+        Multi<Views.LogEvent> pings = Multi.createFrom().ticks().every(Duration.ofSeconds(25))
+                .map(x -> new Views.LogEvent("ping", null, null));
+        return Multi.createBy().merging().streams(lines, pings);
     }
 
     @POST

@@ -14,6 +14,7 @@ import java.util.function.Predicate;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
+import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.NotFoundException;
 
 import io.github.stefanrichterhuber.dococd.dashboard.config.Registry;
@@ -30,6 +31,8 @@ import io.github.stefanrichterhuber.dococd.dashboard.doco.model.StackService;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.SyncWindowReport;
 import io.github.stefanrichterhuber.dococd.dashboard.git.GitRepoProbe;
 import io.github.stefanrichterhuber.dococd.dashboard.git.RepoStatus;
+import io.github.stefanrichterhuber.dococd.dashboard.logs.LogsClient;
+import io.github.stefanrichterhuber.dococd.dashboard.logs.LogsClient.LogFilter;
 import io.github.stefanrichterhuber.dococd.dashboard.metrics.MetricsStore;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.Connection;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.InstanceMonitor;
@@ -49,6 +52,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.web.Views.InstanceSummary;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.InstanceView;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.JobRow;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Kpis;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.LogPage;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Me;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Metrics;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Overview;
@@ -78,10 +82,11 @@ public class TenantViews {
     private final MetricsStore metrics;
     private final DocoCdClients clients;
     private final InstanceMonitor monitor;
+    private final LogsClient logs;
 
     @Inject
     public TenantViews(Registry registry, TenantAccess access, SnapshotStore snapshots, GitRepoProbe git,
-            MetricsStore metrics, DocoCdClients clients, InstanceMonitor monitor) {
+            MetricsStore metrics, DocoCdClients clients, InstanceMonitor monitor, LogsClient logs) {
         this.registry = registry;
         this.access = access;
         this.snapshots = snapshots;
@@ -89,6 +94,7 @@ public class TenantViews {
         this.metrics = metrics;
         this.clients = clients;
         this.monitor = monitor;
+        this.logs = logs;
     }
 
     public Me me(SecurityIdentity identity) {
@@ -280,7 +286,64 @@ public class TenantViews {
                         .filter(r -> r.repository() != null
                                 && RepoUrls.normalize(r.repository()).equals(RepoUrls.normalize(repo)))
                         .map(r -> new RunRow(instanceId, def.name(), r)).limit(20).toList();
-        return new ProjectView(ref(a), can(a), new InstanceRef(def.id(), def.name()), row, live, error, runs);
+        return new ProjectView(ref(a), can(a), new InstanceRef(def.id(), def.name()), row, live, error, runs,
+                logsAvailable(def, ctx));
+    }
+
+    // ---- logs of a project (VictoriaLogs) ----
+
+    /** Time ranges of the log view. */
+    private static final Map<String, Duration> LOG_RANGES = Map.of("15m", Duration.ofMinutes(15), "1h",
+            Duration.ofHours(1), "6h", Duration.ofHours(6), "24h", Duration.ofHours(24), "7d", Duration.ofDays(7),
+            "14d", Duration.ofDays(14));
+    private static final int LOG_LIMIT_MAX = 2000;
+
+    /** The log store holds the host of the instance's default context only. */
+    static boolean logsAvailable(InstanceDef def, String context) {
+        return def.logs().isPresent() && def.contexts().getFirst().equals(context);
+    }
+
+    /** A project's log filter, after checking that the tenant sees the project and that it has logs (404). */
+    public LogScope logScope(Access a, String instanceId, String project, String context, String service,
+            List<String> levels, String text) {
+        InstanceDef def = access.instance(instanceId);
+        String ctx = context == null || context.isBlank() ? def.contexts().getFirst() : context;
+        boolean visible = projects(a.tenant(), snapshots.get(instanceId)).stream()
+                .anyMatch(p -> p.name().equals(project) && p.context().equals(ctx));
+        if (!visible || !logsAvailable(def, ctx)) {
+            throw new NotFoundException();
+        }
+        List<String> lv = levels == null ? List.of()
+                : levels.stream().filter(l -> l != null && !l.isBlank()).distinct().toList();
+        lv.stream().filter(l -> !LogsClient.LEVELS.contains(l)).findFirst().ifPresent(l -> {
+            throw new BadRequestException("Unknown level " + l + "; one of " + LogsClient.LEVELS);
+        });
+        if (text != null && text.length() > 200) {
+            throw new BadRequestException("The search text is limited to 200 characters");
+        }
+        return new LogScope(def, new LogFilter(def.logs().get().host(), project, service, lv, text));
+    }
+
+    public record LogScope(InstanceDef instance, LogFilter filter) {
+    }
+
+    /** Lines of the time window range (15m, 1h, 6h, 24h, 7d, 14d; default 1h) that ends at end (default now). */
+    public LogPage logs(LogScope scope, String range, String end, Integer limit) {
+        Duration d = LOG_RANGES.get(range == null || range.isBlank() ? "1h" : range);
+        if (d == null) {
+            throw new BadRequestException("Unknown range " + range + "; one of " + LOG_RANGES.keySet());
+        }
+        Instant to;
+        try {
+            to = end == null || end.isBlank() ? Instant.now() : OffsetDateTime.parse(end).toInstant();
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new BadRequestException("end must be an ISO date-time, e.g. 2026-12-02T10:00:00Z");
+        }
+        int n = limit == null ? 500 : Math.clamp(limit, 1, LOG_LIMIT_MAX);
+        Instant from = to.minus(d);
+        var result = logs.query(scope.instance(), scope.filter(), from, to, n);
+        return new LogPage(LogsClient.windowQuery(scope.filter(), from, to, n), from.toString(), to.toString(),
+                result.lines(), result.truncated(), result.error());
     }
 
     /** A Swarm stack, fetched live; 404 when not visible. */

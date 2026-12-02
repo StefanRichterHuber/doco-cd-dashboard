@@ -173,6 +173,24 @@ doco_cd_scheduled_run_errors_total{{context="default",execution_mode="exec",job=
 '''
 mapping('alpha-metrics', 'GET', url='/alpha-metrics/metrics', headers={'Content-Type': 'text/plain; version=0.0.4'}, body=metrics)
 
+# ---------------- alpha's log store: a fake VictoriaLogs (JSON lines, as /select/logsql/* answers) ----------------
+def log(offset, service, level, msg, stream='stdout'):
+    return json.dumps({'_time': now(offset), '_stream': '{host="alpha-host",project="shop-web",service="%s"}' % service,
+                       '_msg': msg, 'host': 'alpha-host', 'project': 'shop-web', 'service': service,
+                       'container': 'shop-web-%s-1' % service, 'stream': stream, 'level': level})
+# newest first, as `| sort by (_time desc)` returns them; the error line carries ANSI colour codes
+shop_logs = [log('-1 minutes', 'app', 'error', '\u001b[31mERROR\u001b[0m payment provider timed out', 'stderr'),
+             log('-3 minutes', 'app', 'info', 'GET /cart 200 12ms'),
+             log('-5 minutes', 'db', 'info', 'checkpoint complete')]
+mapping('alpha-logs-query', 'GET', urlPath='/alpha-logs/select/logsql/query', template=True,
+        query={'query': {'contains': 'host:="alpha-host" project:="shop-web"'}},
+        headers={'Content-Type': 'application/stream+json'}, body='\n'.join(shop_logs) + '\n')
+# the live tail: two lines, then the stream ends
+mapping('alpha-logs-tail', 'GET', urlPath='/alpha-logs/select/logsql/tail', template=True,
+        query={'query': {'contains': 'host:="alpha-host" project:="shop-web"'}},
+        headers={'Content-Type': 'application/stream+json'},
+        body=log('-0 seconds', 'app', 'warn', 'slow query: 1200ms') + '\n' + log('-0 seconds', 'app', 'info', 'GET / 200') + '\n')
+
 # ---------------- beta: Swarm, key without projects:inspect, actions forbidden ----------------
 mapping('beta-health', 'GET', url='/beta/v1/health', json_body=env('healthy'))
 mapping('beta-wrong-key', 'ANY', urlPattern='/beta/v1/api/.*', status=401, priority=9, json_body={'error': 'invalid api key', 'content': '', 'job_id': 'x'})

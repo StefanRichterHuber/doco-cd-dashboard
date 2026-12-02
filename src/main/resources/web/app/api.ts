@@ -227,6 +227,35 @@ export interface ProjectView {
   live: boolean;
   error?: string;
   runs: RunRow[];
+  /** Whether the instance has a log store for this project (the Logs card). */
+  logs: boolean;
+}
+
+export interface LogLine {
+  time?: string;
+  service?: string;
+  container?: string;
+  stream?: string;
+  /** error, warn, info, debug or unknown */
+  level?: string;
+  message: string;
+}
+
+/** Log lines of a time window, oldest first; truncated: there were more, the newest are shown. */
+export interface LogPage {
+  query: string;
+  from: string;
+  to: string;
+  lines: LogLine[];
+  truncated: boolean;
+  error?: string;
+}
+
+/** An element of the live log stream; an error ends it. */
+export interface LogEvent {
+  type: 'line' | 'ping' | 'error';
+  line?: LogLine;
+  error?: string;
 }
 
 export interface StackView {

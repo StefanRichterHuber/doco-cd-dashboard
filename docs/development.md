@@ -13,7 +13,8 @@ cp .env.example .env   # OIDC client, DEV_ADMIN_GROUP; optionally the ngrok tunn
 
 In dev mode the dashboard uses [dev/dashboard.yaml](../dev/dashboard.yaml). It points at a fake doco-cd and a fake
 Git server that the WireMock Dev Service serves from `src/test/resources/wiremock`. There are two instances: *alpha*
-is healthy, and *beta* is a Swarm instance whose key lacks the projects permissions. Changes to the mappings are
+is healthy and has a fake log store (VictoriaLogs at `/alpha-logs`), and *beta* is a Swarm instance whose key lacks
+the projects permissions. Changes to the mappings are
 picked up on reload.
 
 Log in through your identity provider. `DEV_ADMIN_GROUP` names one of your groups, which becomes admin in every
@@ -49,6 +50,7 @@ rather than the JSON files.
 |---|---|
 | `config/` | `DashboardConfig` (the YAML mapping) and `Registry` (validated configuration with secrets loaded) |
 | `doco/` | REST client for doco-cd's API, its models, one client per instance |
+| `logs/` | `LogsClient`: LogsQL queries and live tail against VictoriaLogs (Logs card) |
 | `monitor/` | `InstanceMonitor` polls every instance into an `InstanceSnapshot`; `LiveEvents` tells browsers about changes |
 | `metrics/` | Prometheus text parser, scraper and in-memory store for the charts |
 | `git/` | `GitRepoProbe`: reads a repository's refs over Git smart HTTP (no clone) |

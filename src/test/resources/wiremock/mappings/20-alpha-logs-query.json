@@ -1,0 +1,23 @@
+{
+  "name": "alpha-logs-query",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-logs/select/logsql/query",
+    "queryParameters": {
+      "query": {
+        "contains": "host:=\"alpha-host\" project:=\"shop-web\""
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/stream+json"
+    },
+    "body": "{\"_time\": \"{{now offset='-1 minutes'}}\", \"_stream\": \"{host=\\\"alpha-host\\\",project=\\\"shop-web\\\",service=\\\"app\\\"}\", \"_msg\": \"\\u001b[31mERROR\\u001b[0m payment provider timed out\", \"host\": \"alpha-host\", \"project\": \"shop-web\", \"service\": \"app\", \"container\": \"shop-web-app-1\", \"stream\": \"stderr\", \"level\": \"error\"}\n{\"_time\": \"{{now offset='-3 minutes'}}\", \"_stream\": \"{host=\\\"alpha-host\\\",project=\\\"shop-web\\\",service=\\\"app\\\"}\", \"_msg\": \"GET /cart 200 12ms\", \"host\": \"alpha-host\", \"project\": \"shop-web\", \"service\": \"app\", \"container\": \"shop-web-app-1\", \"stream\": \"stdout\", \"level\": \"info\"}\n{\"_time\": \"{{now offset='-5 minutes'}}\", \"_stream\": \"{host=\\\"alpha-host\\\",project=\\\"shop-web\\\",service=\\\"db\\\"}\", \"_msg\": \"checkpoint complete\", \"host\": \"alpha-host\", \"project\": \"shop-web\", \"service\": \"db\", \"container\": \"shop-web-db-1\", \"stream\": \"stdout\", \"level\": \"info\"}\n",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

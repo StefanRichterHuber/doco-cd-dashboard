@@ -127,6 +127,13 @@ export class ProjectPage extends LiveElement<ProjectView> {
               </tbody>
             </table></div>`}
       </wa-card>
+      ${d.logs
+        ? html`<wa-card>
+            <h2>Logs</h2>
+            <dcd-logs-panel tenant=${this.tenant} instance=${this.instance} project=${p.name} context=${p.context}
+              .services=${[...new Set(p.containers.map((c) => c.service).filter((s): s is string => !!s))]}></dcd-logs-panel>
+          </wa-card>`
+        : nothing}
       <wa-card>
         <h2>Runs of ${p.repository ?? 'this project'}</h2>
         <dcd-run-table .rows=${d.runs} tenant=${this.tenant} .showInstance=${false}></dcd-run-table>

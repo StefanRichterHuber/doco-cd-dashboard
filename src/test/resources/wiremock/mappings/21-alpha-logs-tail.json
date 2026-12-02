@@ -1,0 +1,23 @@
+{
+  "name": "alpha-logs-tail",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-logs/select/logsql/tail",
+    "queryParameters": {
+      "query": {
+        "contains": "host:=\"alpha-host\" project:=\"shop-web\""
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/stream+json"
+    },
+    "body": "{\"_time\": \"{{now offset='-0 seconds'}}\", \"_stream\": \"{host=\\\"alpha-host\\\",project=\\\"shop-web\\\",service=\\\"app\\\"}\", \"_msg\": \"slow query: 1200ms\", \"host\": \"alpha-host\", \"project\": \"shop-web\", \"service\": \"app\", \"container\": \"shop-web-app-1\", \"stream\": \"stdout\", \"level\": \"warn\"}\n{\"_time\": \"{{now offset='-0 seconds'}}\", \"_stream\": \"{host=\\\"alpha-host\\\",project=\\\"shop-web\\\",service=\\\"app\\\"}\", \"_msg\": \"GET / 200\", \"host\": \"alpha-host\", \"project\": \"shop-web\", \"service\": \"app\", \"container\": \"shop-web-app-1\", \"stream\": \"stdout\", \"level\": \"info\"}\n",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

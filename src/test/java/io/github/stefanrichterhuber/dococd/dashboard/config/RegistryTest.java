@@ -107,4 +107,21 @@ class RegistryTest {
         var e = assertThrows(ConfigurationException.class, () -> registry(new HashMap<>()));
         assertTrue(e.getMessage().contains("no doco-cd instance (dashboard.instances) is configured"), e.getMessage());
     }
+
+    @Test
+    void aLogStoreIsOptionalAndValidated() {
+        assertTrue(registry(valid()).instance("a").orElseThrow().logs().isEmpty());
+        Map<String, String> p = valid();
+        p.put("dashboard.instances.a.logs.url", "http://victorialogs:9428/");
+        p.put("dashboard.instances.a.logs.host", " pi ");
+        var logs = registry(p).instance("a").orElseThrow().logs().orElseThrow();
+        assertEquals("http://victorialogs:9428", logs.url().toString());
+        assertEquals("pi", logs.host());
+
+        p.put("dashboard.instances.a.logs.url", "victorialogs:9428");
+        p.put("dashboard.instances.a.logs.host", " ");
+        String m = assertThrows(ConfigurationException.class, () -> registry(p)).getMessage();
+        assertTrue(m.contains("dashboard.instances.a.logs.url must be an absolute http(s) URL"), m);
+        assertTrue(m.contains("dashboard.instances.a.logs.host must not be empty"), m);
+    }
 }

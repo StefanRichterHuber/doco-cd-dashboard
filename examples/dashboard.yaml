@@ -18,6 +18,10 @@ dashboard:
       api-key: ${DOCO_PROD_API_KEY}
       # Optional: doco-cd's METRICS_PORT; enables the Metrics tab and the version display
       metrics-url: http://doco-cd-prod:9120/metrics
+      # Optional: container logs of this host's projects from VictoriaLogs (README, "Logs")
+      logs:
+        url: http://victorialogs:9428
+        host: prod-docker-1
     staging:
       name: Staging (Swarm)
       url: https://cd.staging.example.com

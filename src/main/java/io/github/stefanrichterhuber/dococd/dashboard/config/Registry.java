@@ -37,13 +37,17 @@ import io.quarkus.runtime.configuration.ConfigurationException;
 public class Registry {
 
     public record InstanceDef(String id, String name, URI url, String apiKey, Optional<URI> metricsUrl,
-            List<String> contexts, SwarmMode swarm, Duration timeout, Duration actionTimeout, boolean tlsInsecure,
+            Optional<LogsDef> logs, List<String> contexts, SwarmMode swarm, Duration timeout, Duration actionTimeout, boolean tlsInsecure,
             Optional<Path> trustStore, Optional<String> trustStorePassword) {
 
         @Override
         public String toString() {
             return "InstanceDef[" + id + ", " + url + "]";
         }
+    }
+
+    /** The log store of an instance's host: VictoriaLogs base URL and the host field's value. */
+    public record LogsDef(URI url, String host) {
     }
 
     public record RepoDef(String id, String name, String url, String repoName, Optional<String> reference,
@@ -115,6 +119,12 @@ public class Registry {
             String where = "dashboard.instances." + id;
             URI url = httpUrl(i.url(), where + ".url", problems);
             Optional<URI> metrics = i.metricsUrl().map(m -> httpUrl(m, where + ".metrics-url", problems));
+            Optional<LogsDef> logs = i.logs().map(l -> {
+                if (l.host().isBlank()) {
+                    problems.add(where + ".logs.host must not be empty");
+                }
+                return new LogsDef(httpUrl(l.url(), where + ".logs.url", problems), l.host().strip());
+            });
             String key = secret(i.apiKey(), i.apiKeyFile(), where + ".api-key", problems);
             if (i.apiKey().isEmpty() && i.apiKeyFile().isEmpty() || key != null && key.isBlank()) {
                 problems.add(where + ": api-key or api-key-file is required");
@@ -127,7 +137,7 @@ public class Registry {
             }
             i.tls().trustStore().ifPresent(p -> checkTrustStore(p, i.tls().trustStorePassword().orElse(null),
                     where + ".tls.trust-store", problems));
-            result.put(id, new InstanceDef(id, i.name().orElse(id), url, key, metrics, List.copyOf(i.contexts()),
+            result.put(id, new InstanceDef(id, i.name().orElse(id), url, key, metrics, logs, List.copyOf(i.contexts()),
                     i.swarm(), i.timeout(), i.actionTimeout(), i.tls().insecure(), i.tls().trustStore(),
                     i.tls().trustStorePassword()));
         });
