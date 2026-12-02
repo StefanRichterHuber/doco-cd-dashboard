@@ -1,0 +1,23 @@
+{
+  "name": "alpha-run",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/alpha/v1/api/run/.*",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"content\": {\"job_id\": \"run-shop-1\", \"trigger\": \"webhook\", \"status\": \"succeeded\", \"repository\": \"localhost/git/acme/shop\", \"created_at\": \"{{now offset='-35 minutes'}}\", \"started_at\": \"{{now offset='-35 minutes'}}\", \"updated_at\": \"{{now offset='-2053 seconds'}}\", \"finished_at\": \"{{now offset='-2053 seconds'}}\", \"message\": \"deployed shop-web\", \"revision\": \"3f1c2a9b8e7d6c5b4a3928170615f4e3d2c1b0a9\", \"deployments\": [{\"stack\": \"shop-web\", \"context\": \"default\"}]}, \"job_id\": \"01a2372c-0000-7000-8000-000000000001\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

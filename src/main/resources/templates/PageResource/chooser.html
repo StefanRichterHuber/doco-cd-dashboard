@@ -1,0 +1,20 @@
+{#include layout}
+{#user}{me.user}{/user}
+{#title}Choose a tenant · doco-cd dashboard{/title}
+{#body}
+<main class="content narrow">
+  <h1>Tenants</h1>
+  <p class="muted">You have access to these tenants.</p>
+  <div class="tenant-list">
+    {#for t in me.tenants}
+    <a class="tenant-card" href="t/{t.id}">
+      <wa-card>
+        <strong>{t.name}</strong>
+        <div class="muted">Your role: {t.role}</div>
+      </wa-card>
+    </a>
+    {/for}
+  </div>
+</main>
+{/body}
+{/include}

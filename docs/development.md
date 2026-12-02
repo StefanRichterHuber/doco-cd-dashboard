@@ -1,0 +1,82 @@
+# Development
+
+You need Java 25 and Docker; Node.js is not needed. The frontend is TypeScript with Lit and Web Awesome. The
+[Quarkus Web Bundler](https://docs.quarkiverse.io/quarkus-web-bundler/dev/) bundles it with esbuild, and it gets npm
+packages from [mvnpm](https://mvnpm.org) through Maven.
+
+## Run it
+
+```sh
+cp .env.example .env   # OIDC client, DEV_ADMIN_GROUP; optionally the ngrok tunnel
+./mvnw quarkus:dev
+```
+
+In dev mode the dashboard uses [dev/dashboard.yaml](../dev/dashboard.yaml). It points at a fake doco-cd and a fake
+Git server that the WireMock Dev Service serves from `src/test/resources/wiremock`. There are two instances: *alpha*
+is healthy, and *beta* is a Swarm instance whose key lacks the projects permissions. Changes to the mappings are
+picked up on reload.
+
+Log in through your identity provider. `DEV_ADMIN_GROUP` names one of your groups, which becomes admin in every
+tenant. To try the other roles, map your group to `viewer` or `operator` in `dev/dashboard.yaml` instead.
+
+**Identity provider on another host.** It must be able to redirect back to your machine. Enable the ngrok tunnel
+(`QUARKUS_NGROK_ENABLED=true`, `QUARKUS_NGROK_DOMAIN`, `QUARKUS_NGROK_AUTH_TOKEN`) and add
+`https://<ngrok domain>/` as redirect URI. Put the domain into `QUARKUS_HTTP_HOST_VALIDATION_ALLOWED_HOSTS` too.
+
+**A real doco-cd.** Start one, for example as in its [docs](https://doco.cd), with `API_KEYS` holding a key. Copy
+`dev/dashboard.yaml`, change URL and key, and point `DASHBOARD_CONFIG` at the copy.
+
+## Tests
+
+```sh
+./mvnw verify
+```
+
+The tests run against the same WireMock fixtures, with OIDC disabled and `@TestSecurity` users. The fixtures are
+generated:
+
+```sh
+python3 scripts/generate-fixtures.py
+```
+
+The responses follow what doco-cd 0.139.0 returns. Its OpenAPI description is served at `/openapi/rest.json` when
+`OPENAPI_ENABLED=true`. When doco-cd changes its API, compare against a real instance and update the generator
+rather than the JSON files.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `config/` | `DashboardConfig` (the YAML mapping) and `Registry` (validated configuration with secrets loaded) |
+| `doco/` | REST client for doco-cd's API, its models, one client per instance |
+| `monitor/` | `InstanceMonitor` polls every instance into an `InstanceSnapshot`; `LiveEvents` tells browsers about changes |
+| `metrics/` | Prometheus text parser, scraper and in-memory store for the charts |
+| `git/` | `GitRepoProbe`: reads a repository's refs over Git smart HTTP (no clone) |
+| `health/` | SmallRye Health checks |
+| `security/` | Tenants, roles, audit log |
+| `web/` | Qute pages (`PageResource`), JSON API (`api/ApiResource`), tenant views and actions |
+| `src/main/resources/templates/` | Page shell: top bar, navigation, breadcrumbs |
+| `src/main/resources/web/app/` | Frontend: `api.ts` mirrors the Java records in `Views.java`; `components/` holds one Lit element per page and the widgets they use |
+
+Each page is rendered by Qute with the first state embedded as JSON. A Lit component then shows it and reloads
+when the server-sent event stream reports a change.
+
+## Icons
+
+The UI uses Font Awesome Free icons bundled in `icons.ts`, so no CDN is involved. To add one, add its name to
+`ICONS` in [scripts/generate-icons.py](../scripts/generate-icons.py), then:
+
+```sh
+./mvnw -q dependency:get -Dartifact=org.mvnpm.at.fortawesome:fontawesome-free:7.3.1
+python3 scripts/generate-icons.py
+```
+
+## Container image
+
+```sh
+./mvnw package
+docker build -f src/main/docker/Dockerfile.jvm -t doco-cd-dashboard .
+```
+
+CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) builds and tests every push. On `main` and on version tags
+it publishes the image to `ghcr.io`.

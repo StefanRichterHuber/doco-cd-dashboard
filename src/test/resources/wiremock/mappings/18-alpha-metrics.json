@@ -1,0 +1,15 @@
+{
+  "name": "alpha-metrics",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "url": "/alpha-metrics/metrics"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/plain; version=0.0.4"
+    },
+    "body": "# HELP doco_cd_info Information about doco-cd\n# TYPE doco_cd_info gauge\ndoco_cd_info{log_level=\"info\",start_time=\"2026-12-01T08:00:00Z\",version=\"v0.139.0\"} 1\n# TYPE doco_cd_deployments_total counter\ndoco_cd_deployments_total{context=\"default\",deployment=\"shop-web\",repository=\"localhost/git/acme/shop\"} 12\ndoco_cd_deployments_total{context=\"default\",deployment=\"docs-site\",repository=\"localhost/git/acme/docs\"} 4\ndoco_cd_deployment_errors_total{context=\"default\",deployment=\"shop-web\",repository=\"localhost/git/acme/shop\"} 2\ndoco_cd_deployment_duration_seconds_sum{context=\"default\",deployment=\"shop-web\",repository=\"localhost/git/acme/shop\"} 96.5\ndoco_cd_deployment_duration_seconds_count{context=\"default\",deployment=\"shop-web\",repository=\"localhost/git/acme/shop\"} 12\ndoco_cd_deployment_duration_seconds_bucket{context=\"default\",deployment=\"shop-web\",repository=\"localhost/git/acme/shop\",le=\"+Inf\"} 12\ndoco_cd_polls_total{repository=\"localhost/git/acme/shop\"} 140\ndoco_cd_polls_total{repository=\"localhost/git/acme/docs\"} 140\ndoco_cd_poll_errors_total{repository=\"localhost/git/acme/docs\"} 3\ndoco_cd_webhook_requests_total{repository=\"localhost/git/acme/shop\"} 9\ndoco_cd_deployments_active{repository=\"localhost/git/acme/shop\"} 0\ndoco_cd_deployments_queued{repository=\"localhost/git/acme/shop\"} 0\ndoco_cd_git_mirror_size_bytes{repository=\"localhost/git/acme/shop\"} 7340032\ndoco_cd_git_mirror_size_bytes{repository=\"localhost/git/acme/docs\"} 1048576\ndoco_cd_scheduled_runs_total{context=\"default\",execution_mode=\"exec\",job=\"shop-web-backup-1\",mode=\"exec\",stack=\"shop-web\"} 30\ndoco_cd_scheduled_run_errors_total{context=\"default\",execution_mode=\"exec\",job=\"shop-web-backup-1\",mode=\"exec\",stack=\"shop-web\"} 1\n"
+  }
+}

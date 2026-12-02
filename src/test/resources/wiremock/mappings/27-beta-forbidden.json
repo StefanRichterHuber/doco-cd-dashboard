@@ -1,0 +1,24 @@
+{
+  "name": "beta-forbidden",
+  "priority": 6,
+  "request": {
+    "method": "POST",
+    "urlPathPattern": "/beta/v1/api/.*",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "beta-key"
+      }
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": "insufficient API key permissions",
+      "content": "",
+      "job_id": "x"
+    }
+  }
+}

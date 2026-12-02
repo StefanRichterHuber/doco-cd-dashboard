@@ -1,0 +1,45 @@
+{
+  "name": "alpha-projects",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha/v1/api/projects",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": [
+        {
+          "ID": "shop-web",
+          "Name": "shop-web",
+          "Status": "running(2)",
+          "ConfigFiles": "/data/repos/shop/compose.yaml",
+          "Reason": ""
+        },
+        {
+          "ID": "docs-site",
+          "Name": "docs-site",
+          "Status": "exited(1)",
+          "ConfigFiles": "/data/repos/docs/compose.yaml",
+          "Reason": ""
+        },
+        {
+          "ID": "manual-tool",
+          "Name": "manual-tool",
+          "Status": "running(1)",
+          "ConfigFiles": "/opt/tool/compose.yaml",
+          "Reason": ""
+        }
+      ],
+      "job_id": "01a2372c-0000-7000-8000-000000000001"
+    }
+  }
+}

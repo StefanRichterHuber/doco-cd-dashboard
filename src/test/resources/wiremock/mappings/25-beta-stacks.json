@@ -1,0 +1,90 @@
+{
+  "name": "beta-stacks",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/beta/v1/api/stacks",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "beta-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": {
+        "monitoring": [
+          {
+            "ID": "s1",
+            "Version": {
+              "Index": 10
+            },
+            "Spec": {
+              "Name": "monitoring_prometheus",
+              "Labels": {
+                "com.docker.stack.namespace": "monitoring",
+                "cd.doco.source.name": "github.com/acme/infra",
+                "cd.doco.deployment.target.sha": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
+              },
+              "TaskTemplate": {
+                "ContainerSpec": {
+                  "Image": "prom/prometheus:v3.5.0@sha256:0123456789abcdef"
+                }
+              },
+              "Mode": {
+                "Replicated": {
+                  "Replicas": 1
+                }
+              }
+            },
+            "ServiceStatus": {
+              "RunningTasks": 1,
+              "DesiredTasks": 1
+            },
+            "UpdateStatus": {
+              "State": "completed",
+              "Message": "update completed"
+            }
+          },
+          {
+            "ID": "s2",
+            "Version": {
+              "Index": 10
+            },
+            "Spec": {
+              "Name": "monitoring_grafana",
+              "Labels": {
+                "com.docker.stack.namespace": "monitoring",
+                "cd.doco.source.name": "github.com/acme/infra",
+                "cd.doco.deployment.target.sha": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
+              },
+              "TaskTemplate": {
+                "ContainerSpec": {
+                  "Image": "grafana/grafana:12.2.0@sha256:0123456789abcdef"
+                }
+              },
+              "Mode": {
+                "Replicated": {
+                  "Replicas": 2
+                }
+              }
+            },
+            "ServiceStatus": {
+              "RunningTasks": 1,
+              "DesiredTasks": 2
+            },
+            "UpdateStatus": {
+              "State": "completed",
+              "Message": "update completed"
+            }
+          }
+        ]
+      },
+      "job_id": "01a2372c-0000-7000-8000-000000000001"
+    }
+  }
+}

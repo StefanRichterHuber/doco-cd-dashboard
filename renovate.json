@@ -1,0 +1,20 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "packageRules": [
+    {
+      "description": "Quarkus platform and its Quarkiverse extensions move together",
+      "matchPackageNames": ["/^io\\.quarkus(\\.platform)?:/", "/^io\\.quarkiverse\\./"],
+      "groupName": "Quarkus"
+    },
+    {
+      "description": "Frontend packages from mvnpm",
+      "matchPackageNames": ["/^org\\.mvnpm[.:]/"],
+      "groupName": "frontend"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    }
+  ]
+}

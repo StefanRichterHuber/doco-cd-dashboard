@@ -1,0 +1,23 @@
+{
+  "name": "alpha-project-action",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPathPattern": "/alpha/v1/api/project/[^/]+/(start|stop|restart|recreate)",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": "project action done",
+      "job_id": "01a2372c-0000-7000-8000-000000000001"
+    }
+  }
+}

@@ -1,0 +1,245 @@
+package io.github.stefanrichterhuber.dococd.dashboard;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.deleteRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
+import static io.github.stefanrichterhuber.dococd.dashboard.TestSupport.withCsrf;
+import static io.restassured.RestAssured.given;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.nullValue;
+
+import jakarta.inject.Inject;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import com.github.tomakehurst.wiremock.client.WireMock;
+
+import io.github.stefanrichterhuber.dococd.dashboard.git.GitRepoProbe;
+import io.github.stefanrichterhuber.dococd.dashboard.monitor.InstanceMonitor;
+import io.quarkiverse.wiremock.devservice.ConnectWireMock;
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.security.TestSecurity;
+
+/** The JSON API against two fake doco-cd instances (src/test/resources/wiremock). */
+@QuarkusTest
+@ConnectWireMock
+class ApiTest {
+
+    static final String SHOP_SHA = "3f1c2a9b8e7d6c5b4a3928170615f4e3d2c1b0a9";
+
+    WireMock wiremock;
+
+    @Inject
+    InstanceMonitor monitor;
+
+    @Inject
+    GitRepoProbe git;
+
+    @BeforeEach
+    void refresh() {
+        monitor.refreshAll();
+        git.probeAll();
+        wiremock.resetRequests();
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void viewerSeesTheTenantOverview() {
+        given().get("/api/t/acme").then().statusCode(200)
+                .body("tenant.role", is("viewer"))
+                .body("can.operate", is(false))
+                .body("instances", hasSize(2))
+                .body("instances.find { it.id == 'alpha' }.connection.state", is("UP"))
+                .body("instances.find { it.id == 'alpha' }.connection.version", is("v0.139.0"))
+                .body("instances.find { it.id == 'alpha' }.projects", is(3))
+                // beta's key lacks projects:inspect: reachable, but degraded
+                .body("instances.find { it.id == 'beta' }.connection.state", is("DEGRADED"))
+                .body("instances.find { it.id == 'beta' }.swarm", is(true))
+                // unknown, not zero
+                .body("instances.find { it.id == 'beta' }.containsKey('projects')", is(false))
+                .body("failingJobs.job.name", hasItem("shop-web-backup-1"))
+                .body("activeWindows.window.name", hasItem("night-maintenance"));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void sectionsShowAMissingKeyPermission() {
+        given().get("/api/t/acme/i/beta").then().statusCode(200)
+                .body("projects.status", is(403))
+                .body("projects.permission", is("projects:inspect"))
+                .body("projects.containsKey('data')", is(false))
+                .body("stacks.data.name", hasItem("monitoring_grafana"))
+                .body("stacks.data.find { it.name == 'monitoring_grafana' }.runningTasks", is(1))
+                .body("stacks.data.find { it.name == 'monitoring_grafana' }.image", is("grafana/grafana:12.2.0"));
+        given().get("/api/t/acme/i/alpha").then().statusCode(200)
+                .body("stacks.error", is("not a Swarm instance"))
+                .body("projects.data.name", hasItem("manual-tool"));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void secretLabelsAreMasked() {
+        given().get("/api/t/acme/i/alpha/projects/shop-web").then().statusCode(200)
+                .body("live", is(true))
+                .body("project.revision", is(SHOP_SHA))
+                .body("project.containers.find { it.service == 'app' }.labels.'shop.db_password'", is("••••••"))
+                .body("project.containers.find { it.service == 'app' }.labels.'com.docker.compose.service'", is("app"));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void viewersCannotAct() {
+        withCsrf("/t/acme").post("/api/t/acme/i/alpha/projects/shop-web/restart").then().statusCode(403);
+        wiremock.verifyThat(0, postRequestedFor(urlPathMatching("/alpha/.*")));
+    }
+
+    @Test
+    @TestSecurity(user = "stranger", roles = "someone-else")
+    void otherTenantsDoNotExist() {
+        given().get("/api/me").then().statusCode(200).body("tenants", empty());
+        given().get("/api/t/acme").then().statusCode(404);
+        given().get("/api/t/nope").then().statusCode(404);
+        given().get("/api/t/acme/i/alpha").then().statusCode(404);
+    }
+
+    @Test
+    @TestSecurity(user = "shop", roles = "shop-ops")
+    void restrictedTenantsOnlySeeTheirRepositories() {
+        given().get("/api/t/shop-team/i/alpha").then().statusCode(200)
+                .body("projects.data.name", is(java.util.List.of("shop-web")))
+                .body("jobs.data.name", is(java.util.List.of("shop-web-backup-1")))
+                .body("runs.data.repository", everyItem(is("localhost/git/acme/shop")))
+                .body("syncWindows.data.windows.name", hasItem("shop-freeze"));
+        given().get("/api/t/shop-team/i/beta").then().statusCode(404);
+        given().get("/api/t/shop-team/i/alpha/projects/docs-site").then().statusCode(404);
+        given().get("/api/t/shop-team/i/alpha/projects/manual-tool").then().statusCode(404);
+        given().get("/api/t/acme").then().statusCode(404);
+        withCsrf("/t/shop-team").post("/api/t/shop-team/i/alpha/projects/docs-site/restart").then().statusCode(404);
+        wiremock.verifyThat(0, postRequestedFor(urlPathMatching("/alpha/.*")));
+    }
+
+    @Test
+    @TestSecurity(user = "ops", roles = "acme-ops")
+    void operatorsRestartProjectsWithTheInstanceKey() {
+        withCsrf("/t/acme").post("/api/t/acme/i/alpha/projects/shop-web/restart").then().statusCode(200)
+                .body("ok", is(true)).body("message", is("project action done"));
+        wiremock.verifyThat(postRequestedFor(urlPathEqualTo("/alpha/v1/api/project/shop-web/restart"))
+                .withHeader("x-api-key", equalTo("alpha-key"))
+                .withQueryParam("context", equalTo("default")));
+    }
+
+    @Test
+    @TestSecurity(user = "ops", roles = "acme-ops")
+    void operatorsCannotDelete() {
+        withCsrf("/t/acme").delete("/api/t/acme/i/alpha/projects/shop-web").then().statusCode(403);
+        wiremock.verifyThat(0, deleteRequestedFor(urlPathMatching("/alpha/.*")));
+    }
+
+    @Test
+    @TestSecurity(user = "ops", roles = "acme-ops")
+    void aMissingKeyPermissionIsReportedAsSuch() {
+        withCsrf("/t/acme").post("/api/t/acme/i/beta/stacks/monitoring/restart").then().statusCode(502)
+                .body("permission", is("stacks:control"))
+                .body("error", containsString("lacks the permission stacks:control"));
+    }
+
+    @Test
+    @TestSecurity(user = "ops", roles = "acme-ops")
+    void scalingNeedsReplicas() {
+        withCsrf("/t/acme").post("/api/t/acme/i/beta/stacks/monitoring/scale?service=monitoring_grafana")
+                .then().statusCode(400);
+        withCsrf("/t/acme").post("/api/t/acme/i/beta/stacks/monitoring/scale?service=monitoring_grafana&replicas=3")
+                .then().statusCode(200).body("message", is("service scaled"));
+        wiremock.verifyThat(postRequestedFor(urlPathEqualTo("/beta/v1/api/stack/monitoring/scale"))
+                .withQueryParam("replicas", equalTo("3")).withQueryParam("service", equalTo("monitoring_grafana")));
+    }
+
+    @Test
+    @TestSecurity(user = "root", roles = "platform-admins")
+    void globalAdminsDeleteProjects() {
+        given().get("/api/me").then().body("globalAdmin", is(true)).body("tenants", hasSize(2));
+        withCsrf("/t/acme").delete("/api/t/acme/i/alpha/projects/docs-site?volumes=true").then().statusCode(200);
+        wiremock.verifyThat(deleteRequestedFor(urlPathEqualTo("/alpha/v1/api/project/docs-site"))
+                .withQueryParam("volumes", equalTo("true")).withQueryParam("images", equalTo("false")));
+    }
+
+    @Test
+    @TestSecurity(user = "shop", roles = "shop-ops")
+    void deployPollsTheRepositoryOnce() {
+        withCsrf("/t/shop-team").post("/api/t/shop-team/repos/shop/deploy?instance=alpha").then().statusCode(200)
+                .body("jobId", is("poll-0001"));
+        wiremock.verifyThat(postRequestedFor(urlPathEqualTo("/alpha/v1/api/poll/run"))
+                .withQueryParam("wait", equalTo("false"))
+                .withRequestBody(equalToJson("[{\"url\": \"${json-unit.any-string}\", \"reference\": \"main\"}]")));
+        // the repository is not deployed by beta, and docs does not belong to the tenant
+        withCsrf("/t/shop-team").post("/api/t/shop-team/repos/shop/deploy?instance=beta").then().statusCode(404);
+        withCsrf("/t/shop-team").post("/api/t/shop-team/repos/public-docs/deploy?instance=alpha").then()
+                .statusCode(404);
+    }
+
+    @Test
+    @TestSecurity(user = "ops", roles = "acme-ops")
+    void postsWithoutCsrfTokenAreRejected() {
+        given().post("/api/t/acme/i/alpha/projects/shop-web/restart").then().statusCode(not(200));
+        wiremock.verifyThat(0, anyRequestedFor(urlPathMatching("/alpha/v1/api/project/.*")));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void repositoriesShowRevisionAndDrift() {
+        given().get("/api/t/acme/repos").then().statusCode(200)
+                .body("repositories.find { it.id == 'shop' }.status.state", is("UP"))
+                .body("repositories.find { it.id == 'shop' }.status.sha", is(SHOP_SHA))
+                .body("repositories.find { it.id == 'shop' }.url", not(containsString("git-token")))
+                .body("repositories.find { it.id == 'shop' }.targets[0].drift", is(false))
+                .body("repositories.find { it.id == 'public-docs' }.status.ref", is("refs/tags/v1.0"))
+                .body("repositories.find { it.id == 'infra' }.status.checked", is(false));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void metricsAreScraped() {
+        given().get("/api/t/acme/i/alpha/metrics?range=1h").then().statusCode(200)
+                .body("metrics.version", is("v0.139.0"))
+                .body("metrics.repositories.repository", hasItem("localhost/git/acme/shop"))
+                .body("metrics.series", hasSize(16));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void connectionsAreForAdmins() {
+        given().get("/api/t/acme/connections").then().statusCode(403);
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void pagesCarryTheirFirstData() {
+        given().accept("text/html").get("/t/acme").then().statusCode(200)
+                .body(containsString("<dcd-overview tenant=\"acme\">"))
+                .body(containsString("id=\"dcd-initial\""))
+                .body(containsString("name=\"csrf-token\""))
+                .body(not(containsString("alpha-key")));
+        given().accept("text/html").get("/t/acme/i/alpha/projects/shop-web").then().statusCode(200)
+                .body(containsString("dcd-project-page"));
+        given().accept("text/html").redirects().follow(false).get("/").then().statusCode(303);
+    }
+
+    @Test
+    @TestSecurity(user = "nobody", roles = "unmapped")
+    void usersWithoutTenantSeeAnExplanation() {
+        given().accept("text/html").get("/").then().statusCode(200).body(containsString("No tenant for nobody"));
+        given().get("/api/t/acme/i/alpha/metrics").then().statusCode(404).body("error", is("Not found"))
+                .body("permission", nullValue());
+    }
+}

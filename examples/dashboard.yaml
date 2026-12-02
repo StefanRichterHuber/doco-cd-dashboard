@@ -1,0 +1,76 @@
+# doco-cd dashboard configuration. Mount it at /config/dashboard.yaml (or set DASHBOARD_CONFIG to its path).
+# ${NAME} is replaced by the environment variable NAME, so secrets can stay out of this file.
+dashboard:
+  # How often each doco-cd instance is asked for its state. The browser gets changes pushed right away.
+  refresh-interval: 15s
+  # How long metric samples are kept in memory for the charts.
+  metrics-retention: 24h
+  # OIDC groups that are admin in every tenant and may see the Connections page.
+  admin-groups: [platform-admins]
+
+  # ---- doco-cd instances ----
+  instances:
+    prod:
+      name: Production
+      # doco-cd's HTTP_PORT (the one that serves webhooks and /v1/api), without /v1
+      url: https://cd.example.com
+      # A key from doco-cd's API_KEYS. Its role caps what anyone can do through the dashboard (see README).
+      api-key: ${DOCO_PROD_API_KEY}
+      # Optional: doco-cd's METRICS_PORT; enables the Metrics tab and the version display
+      metrics-url: http://doco-cd-prod:9120/metrics
+    staging:
+      name: Staging (Swarm)
+      url: https://cd.staging.example.com
+      api-key-file: /run/secrets/doco-staging-api-key
+      swarm: auto          # auto | true | false
+      contexts: [default]  # Docker contexts doco-cd manages on this host
+      timeout: 10s         # reading state
+      action-timeout: 120s # start, stop, deploy ...
+      tls:
+        # For a private CA. insecure: true accepts any certificate (testing only).
+        trust-store: /config/ca.p12
+        trust-store-password: ${TRUST_STORE_PASSWORD}
+
+  # ---- Git repositories deployed by the instances ----
+  repositories:
+    infra:
+      name: Infrastructure
+      url: https://github.com/acme/infra.git
+      reference: main             # branch or tag; the remote HEAD when missing
+      instances: [prod, staging]  # where "Deploy now" may poll it; all instances of a tenant when missing
+    shop:
+      name: Shop
+      url: https://git.example.com/acme/shop.git
+      reference: main
+      instances: [prod]
+      # Private repository: the dashboard reads it with this token (health check, current revision, drift).
+      # doco-cd still needs its own GIT_ACCESS_TOKEN to deploy it.
+      auth:
+        username: x-access-token  # GitHub: x-access-token, GitLab: oauth2, Gitea/Forgejo: any user name
+        token: ${SHOP_GIT_TOKEN}  # or token-file: /run/secrets/shop-git-token
+    tools:
+      url: git@github.com:acme/tools.git  # SSH URLs are listed, but not probed by the dashboard
+
+  # ---- Tenants: who sees what ----
+  tenants:
+    platform:
+      name: Platform team
+      instances: [prod, staging]
+      roles:
+        viewer: [developers]
+        operator: [platform-ops]
+        admin: [platform-leads]
+    shop:
+      name: Shop team
+      instances: [prod]
+      # Narrows runs, projects, stacks, jobs and sync windows to what was deployed from these repositories.
+      repositories: [shop]
+      roles:
+        operator: [shop-devs]
+
+  # ---- Health checks (management port 9000) ----
+  health:
+    # false: /q/health/ready only checks the dashboard itself; unreachable instances show up in /q/health/well.
+    dependencies-in-readiness: false
+    git-interval: 5m
+    git-timeout: 10s

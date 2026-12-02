@@ -1,0 +1,23 @@
+{
+  "name": "alpha-runs",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha/v1/api/runs",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"content\": [{\"job_id\": \"run-shop-1\", \"trigger\": \"webhook\", \"status\": \"succeeded\", \"repository\": \"localhost/git/acme/shop\", \"created_at\": \"{{now offset='-35 minutes'}}\", \"started_at\": \"{{now offset='-35 minutes'}}\", \"updated_at\": \"{{now offset='-2053 seconds'}}\", \"finished_at\": \"{{now offset='-2053 seconds'}}\", \"message\": \"deployed shop-web\", \"revision\": \"3f1c2a9b8e7d6c5b4a3928170615f4e3d2c1b0a9\", \"deployments\": [{\"stack\": \"shop-web\", \"context\": \"default\"}]}, {\"job_id\": \"run-shop-0\", \"trigger\": \"poll\", \"status\": \"failed\", \"repository\": \"localhost/git/acme/shop\", \"created_at\": \"{{now offset='-5 hours'}}\", \"started_at\": \"{{now offset='-5 hours'}}\", \"updated_at\": \"{{now offset='-17988 seconds'}}\", \"finished_at\": \"{{now offset='-17988 seconds'}}\", \"message\": \"compose up failed: image not found\", \"revision\": \"9a8b7c6d5e4f30211203f4e5d6c7b8a9f0e1d2c3\", \"deployments\": [{\"stack\": \"shop-web\", \"context\": \"default\"}]}, {\"job_id\": \"run-docs-1\", \"trigger\": \"poll\", \"status\": \"succeeded\", \"repository\": \"localhost/git/acme/docs\", \"created_at\": \"{{now offset='-26 hours'}}\", \"started_at\": \"{{now offset='-26 hours'}}\", \"updated_at\": \"{{now offset='-93553 seconds'}}\", \"finished_at\": \"{{now offset='-93553 seconds'}}\", \"message\": \"deployed docs-site\", \"revision\": \"b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7\", \"deployments\": [{\"stack\": \"docs-site\", \"context\": \"default\"}]}, {\"job_id\": \"run-mirror-1\", \"trigger\": \"mirror_compaction\", \"status\": \"succeeded\", \"created_at\": \"{{now offset='-2 hours'}}\", \"started_at\": \"{{now offset='-2 hours'}}\", \"updated_at\": \"{{now offset='-7197 seconds'}}\", \"finished_at\": \"{{now offset='-7197 seconds'}}\", \"message\": \"compacted 2 mirrors\"}, {\"job_id\": \"run-job-1\", \"trigger\": \"scheduled_job\", \"status\": \"failed\", \"repository\": \"localhost/git/acme/shop\", \"created_at\": \"{{now offset='-1 hours'}}\", \"started_at\": \"{{now offset='-1 hours'}}\", \"updated_at\": \"{{now offset='-3505 seconds'}}\", \"finished_at\": \"{{now offset='-3505 seconds'}}\", \"message\": \"backup failed: exit code 1\"}], \"job_id\": \"01a2372c-0000-7000-8000-000000000001\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

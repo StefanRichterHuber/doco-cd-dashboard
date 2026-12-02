@@ -1,0 +1,23 @@
+{
+  "name": "beta-runs",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/beta/v1/api/runs",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "beta-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"content\": [{\"job_id\": \"run-beta-1\", \"trigger\": \"poll\", \"status\": \"succeeded\", \"repository\": \"github.com/acme/infra\", \"created_at\": \"{{now offset='-3 hours'}}\", \"started_at\": \"{{now offset='-3 hours'}}\", \"updated_at\": \"{{now offset='-10672 seconds'}}\", \"finished_at\": \"{{now offset='-10672 seconds'}}\", \"message\": \"deployed monitoring\", \"revision\": \"c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00\"}], \"job_id\": \"01a2372c-0000-7000-8000-000000000001\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

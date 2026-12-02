@@ -1,0 +1,24 @@
+{
+  "name": "alpha-project-unknown",
+  "priority": 7,
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/alpha/v1/api/project/[^/]+",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": "project not found",
+      "content": "",
+      "job_id": "x"
+    }
+  }
+}

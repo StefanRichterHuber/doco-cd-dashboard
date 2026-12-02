@@ -1,0 +1,39 @@
+{
+  "name": "alpha-project-manual",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha/v1/api/project/manual-tool",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": [
+        {
+          "ID": "c4",
+          "Name": "manual-tool-1",
+          "Image": "busybox",
+          "Project": "manual-tool",
+          "Service": "tool",
+          "State": "running",
+          "Status": "Up 9 days",
+          "Health": "",
+          "ExitCode": 0,
+          "Networks": [],
+          "Labels": {
+            "com.docker.compose.project": "manual-tool"
+          }
+        }
+      ],
+      "job_id": "01a2372c-0000-7000-8000-000000000001"
+    }
+  }
+}

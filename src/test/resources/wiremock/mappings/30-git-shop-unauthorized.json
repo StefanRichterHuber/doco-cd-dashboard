@@ -1,0 +1,16 @@
+{
+  "name": "git-shop-unauthorized",
+  "priority": 8,
+  "request": {
+    "method": "GET",
+    "urlPath": "/git/acme/shop.git/info/refs"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "WWW-Authenticate": "Basic realm=\"git\"",
+      "Content-Type": "text/plain"
+    },
+    "body": "Unauthorized"
+  }
+}

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="{base}">
+  <meta name="csrf-token" content="{inject:csrf.token}">
+  <title>{#insert title}doco-cd dashboard{/insert}</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#2a78d6">
+  {#bundle /}
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <a class="brand" href="">
+        <wa-icon name="rocket"></wa-icon>
+        <span>doco-cd dashboard</span>
+      </a>
+      {#insert switcher}{/insert}
+      <span class="spacer"></span>
+      <span class="user"><wa-icon name="user"></wa-icon> {#insert user}{/insert}</span>
+      <wa-button size="s" appearance="plain" href="logout" title="Log out">
+        <wa-icon name="right-from-bracket" label="Log out"></wa-icon>
+      </wa-button>
+    </header>
+    {#insert body}{/insert}
+  </div>
+</body>
+</html>

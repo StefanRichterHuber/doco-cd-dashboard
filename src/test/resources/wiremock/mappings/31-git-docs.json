@@ -1,0 +1,21 @@
+{
+  "name": "git-docs",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/git/acme/docs.git/info/refs",
+    "queryParameters": {
+      "service": {
+        "equalTo": "git-upload-pack"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/x-git-upload-pack-advertisement",
+      "Cache-Control": "no-cache"
+    },
+    "bodyFileName": "docs-info-refs.bin"
+  }
+}

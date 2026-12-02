@@ -1,0 +1,23 @@
+{
+  "name": "alpha-jobs",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha/v1/api/jobs",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"content\": [{\"name\": \"shop-web-backup-1\", \"context\": \"default\", \"stack\": \"shop-web\", \"mode\": \"exec\", \"schedule\": \"0 3 * * *\", \"timeout\": \"1h0m0s\", \"repository\": \"localhost/git/acme/shop\", \"enabled\": true, \"valid\": true, \"skip_running\": true, \"status\": \"idle\", \"last_run_at\": \"{{now offset='-1 hours'}}\", \"next_run_at\": \"{{now offset='+15 hours'}}\", \"last_run\": {\"job_id\": \"run-job-1\", \"trigger\": \"scheduled_job\", \"status\": \"failed\", \"repository\": \"localhost/git/acme/shop\", \"created_at\": \"{{now offset='-1 hours'}}\", \"started_at\": \"{{now offset='-1 hours'}}\", \"updated_at\": \"{{now offset='-3505 seconds'}}\", \"finished_at\": \"{{now offset='-3505 seconds'}}\", \"message\": \"backup failed: exit code 1\"}}, {\"name\": \"docs-site-cleanup-1\", \"context\": \"default\", \"stack\": \"docs-site\", \"mode\": \"run\", \"schedule\": \"@daily\", \"repository\": \"localhost/git/acme/docs\", \"enabled\": true, \"valid\": true, \"skip_running\": false, \"status\": \"idle\", \"next_run_at\": \"{{now offset='+6 hours'}}\", \"last_run\": null}], \"job_id\": \"01a2372c-0000-7000-8000-000000000001\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

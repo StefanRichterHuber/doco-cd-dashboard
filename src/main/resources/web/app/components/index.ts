@@ -1,0 +1,22 @@
+// Registers all custom elements of the dashboard.
+import './shared';
+import './status-badge';
+import './confirm-dialog';
+import './section-error';
+import './bar-chart';
+import './activity-heatmap';
+import './kpi-tiles';
+import './run-table';
+import './instance-card';
+import './projects-table';
+import './stacks-table';
+import './jobs-table';
+import './sync-windows';
+import './metrics-panel';
+import './overview-page';
+import './runs-page';
+import './instance-page';
+import './project-page';
+import './stack-page';
+import './repos-page';
+import './connections-page';

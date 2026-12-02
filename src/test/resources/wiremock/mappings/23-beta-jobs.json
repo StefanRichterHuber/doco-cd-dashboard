@@ -1,0 +1,23 @@
+{
+  "name": "beta-jobs",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/beta/v1/api/jobs",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "beta-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": null,
+      "job_id": "01a2372c-0000-7000-8000-000000000001"
+    }
+  }
+}

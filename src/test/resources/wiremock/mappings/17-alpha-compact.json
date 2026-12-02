@@ -1,0 +1,27 @@
+{
+  "name": "alpha-compact",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPath": "/alpha/v1/api/storage/compact",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 202,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": {
+        "job_id": "compact-0001",
+        "status": "running",
+        "message": "compaction started"
+      },
+      "job_id": "compact-0001"
+    }
+  }
+}

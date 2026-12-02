@@ -1,0 +1,23 @@
+{
+  "name": "alpha-poll",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPath": "/alpha/v1/api/poll/run",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 202,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": "poll job accepted",
+      "job_id": "poll-0001"
+    }
+  }
+}

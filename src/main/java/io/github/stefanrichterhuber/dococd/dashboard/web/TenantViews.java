@@ -1,0 +1,396 @@
+package io.github.stefanrichterhuber.dococd.dashboard.web;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Predicate;
+
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
+import jakarta.ws.rs.NotFoundException;
+
+import io.github.stefanrichterhuber.dococd.dashboard.config.Registry;
+import io.github.stefanrichterhuber.dococd.dashboard.config.Registry.InstanceDef;
+import io.github.stefanrichterhuber.dococd.dashboard.config.Registry.RepoDef;
+import io.github.stefanrichterhuber.dococd.dashboard.config.Registry.TenantDef;
+import io.github.stefanrichterhuber.dococd.dashboard.config.RepoUrls;
+import io.github.stefanrichterhuber.dococd.dashboard.doco.DocoCdClients;
+import io.github.stefanrichterhuber.dococd.dashboard.doco.DocoCdException;
+import io.github.stefanrichterhuber.dococd.dashboard.doco.model.ComposeProject;
+import io.github.stefanrichterhuber.dococd.dashboard.doco.model.Run;
+import io.github.stefanrichterhuber.dococd.dashboard.doco.model.ScheduledJob;
+import io.github.stefanrichterhuber.dococd.dashboard.doco.model.StackService;
+import io.github.stefanrichterhuber.dococd.dashboard.doco.model.SyncWindowReport;
+import io.github.stefanrichterhuber.dococd.dashboard.git.GitRepoProbe;
+import io.github.stefanrichterhuber.dococd.dashboard.git.RepoStatus;
+import io.github.stefanrichterhuber.dococd.dashboard.metrics.MetricsStore;
+import io.github.stefanrichterhuber.dococd.dashboard.monitor.Connection;
+import io.github.stefanrichterhuber.dococd.dashboard.monitor.InstanceMonitor;
+import io.github.stefanrichterhuber.dococd.dashboard.monitor.InstanceSnapshot;
+import io.github.stefanrichterhuber.dococd.dashboard.monitor.ProjectRow;
+import io.github.stefanrichterhuber.dococd.dashboard.monitor.Section;
+import io.github.stefanrichterhuber.dococd.dashboard.monitor.SnapshotStore;
+import io.github.stefanrichterhuber.dococd.dashboard.security.Role;
+import io.github.stefanrichterhuber.dococd.dashboard.security.TenantAccess;
+import io.github.stefanrichterhuber.dococd.dashboard.security.TenantAccess.Access;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Can;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.ConnectionRow;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Connections;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.DeployTarget;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.InstanceRef;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.InstanceSummary;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.InstanceView;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.JobRow;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Kpis;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Me;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Metrics;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Overview;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.ProjectView;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.RepoView;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Repos;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.RunRow;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Runs;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.StackView;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.TenantRef;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.WindowRow;
+import io.quarkus.security.identity.SecurityIdentity;
+
+/**
+ * Builds the views of a tenant from the snapshots. A tenant with repositories only sees runs, projects, stacks,
+ * jobs and sync windows of those repositories; everything else of its instances stays hidden.
+ */
+@Singleton
+public class TenantViews {
+
+    private static final int OVERVIEW_RUNS = 15;
+
+    private final Registry registry;
+    private final TenantAccess access;
+    private final SnapshotStore snapshots;
+    private final GitRepoProbe git;
+    private final MetricsStore metrics;
+    private final DocoCdClients clients;
+    private final InstanceMonitor monitor;
+
+    @Inject
+    public TenantViews(Registry registry, TenantAccess access, SnapshotStore snapshots, GitRepoProbe git,
+            MetricsStore metrics, DocoCdClients clients, InstanceMonitor monitor) {
+        this.registry = registry;
+        this.access = access;
+        this.snapshots = snapshots;
+        this.git = git;
+        this.metrics = metrics;
+        this.clients = clients;
+        this.monitor = monitor;
+    }
+
+    public Me me(SecurityIdentity identity) {
+        List<TenantRef> tenants = access.tenants(identity).entrySet().stream()
+                .map(e -> ref(e.getKey(), e.getValue())).toList();
+        String user = identity.getPrincipal() == null ? "anonymous" : identity.getPrincipal().getName();
+        return new Me(user, access.globalAdmin(identity), tenants);
+    }
+
+    static TenantRef ref(TenantDef t, Role role) {
+        return new TenantRef(t.id(), t.name(), role.name().toLowerCase());
+    }
+
+    static TenantRef ref(Access a) {
+        return ref(a.tenant(), a.role());
+    }
+
+    static Can can(Access a) {
+        return new Can(a.can(Role.OPERATOR), a.can(Role.ADMIN));
+    }
+
+    // ---- filters: what of an instance belongs to the tenant ----
+
+    static List<Run> runs(TenantDef t, InstanceSnapshot s) {
+        return nonNull(s.runs().data()).stream().filter(r -> t.coversRepository(r.repository())).toList();
+    }
+
+    static List<ProjectRow> projects(TenantDef t, InstanceSnapshot s) {
+        return nonNull(s.projects().data()).stream().filter(p -> t.coversRepository(p.repository())).toList();
+    }
+
+    static List<StackService> stacks(TenantDef t, InstanceSnapshot s) {
+        return nonNull(s.stacks().data()).stream()
+                .filter(x -> t.coversRepository(x.labels().get(InstanceMonitor.LABEL_REPOSITORY))).toList();
+    }
+
+    static List<ScheduledJob> jobs(TenantDef t, InstanceSnapshot s) {
+        return nonNull(s.jobs().data()).stream().filter(j -> t.coversRepository(j.repository())).toList();
+    }
+
+    static SyncWindowReport windows(TenantDef t, InstanceSnapshot s) {
+        SyncWindowReport report = s.syncWindows().data();
+        if (report == null || !t.restricted()) {
+            return report;
+        }
+        List<SyncWindowReport.Window> windows = nonNull(report.windows()).stream()
+                .filter(w -> w.repositories() == null || w.repositories().isEmpty()
+                        || w.repositories().stream().anyMatch(t::coversRepository))
+                .toList();
+        return new SyncWindowReport(report.time(), windows, report.decision());
+    }
+
+    private static <T> Section<T> narrowed(Section<?> original, T data) {
+        return new Section<>(data, original.error(), original.status(), original.permission());
+    }
+
+    // ---- views ----
+
+    InstanceSummary summary(TenantDef t, InstanceDef def) {
+        InstanceSnapshot s = snapshots.get(def.id());
+        List<ProjectRow> projects = projects(t, s);
+        List<ScheduledJob> jobs = jobs(t, s);
+        List<Run> runs = runs(t, s);
+        Instant dayAgo = Instant.now().minus(Duration.ofDays(1));
+        int failed24h = (int) runs.stream()
+                .filter(r -> "failed".equals(r.status()) && r.createdAt() != null
+                        && r.createdAt().toInstant().isAfter(dayAgo))
+                .count();
+        Run last = runs.stream().max(Comparator.comparing(TenantViews::runTime)).orElse(null);
+        boolean hasProjects = s.projects().data() != null;
+        boolean hasJobs = s.jobs().data() != null;
+        return new InstanceSummary(def.id(), def.name(), def.url().toString(), s.connection(), s.swarm(),
+                s.fetchedAt() == null ? null : s.fetchedAt().toString(), hasProjects ? projects.size() : null,
+                hasProjects ? (int) projects.stream().filter(p -> p.status() != null && p.status().startsWith("running"))
+                        .count() : null,
+                s.stacks().data() == null ? null : stacks(t, s).size(), hasJobs ? jobs.size() : null,
+                hasJobs ? (int) jobs.stream().filter(TenantViews::jobFailing).count() : null, failed24h, last,
+                def.metricsUrl().isPresent());
+    }
+
+    private static int zeroIfNull(Integer value) {
+        return value == null ? 0 : value;
+    }
+
+    static boolean jobFailing(ScheduledJob j) {
+        return Boolean.FALSE.equals(j.valid()) || j.scheduleError() != null && !j.scheduleError().isBlank()
+                || j.lastRun() != null && "failed".equals(j.lastRun().status());
+    }
+
+    private static OffsetDateTime runTime(Run r) {
+        return r.createdAt() == null ? OffsetDateTime.MIN : r.createdAt();
+    }
+
+    private List<RunRow> runRows(TenantDef t) {
+        List<RunRow> rows = new ArrayList<>();
+        for (String id : t.instances()) {
+            InstanceDef def = registry.instance(id).orElseThrow();
+            runs(t, snapshots.get(id)).forEach(r -> rows.add(new RunRow(id, def.name(), r)));
+        }
+        rows.sort(Comparator.comparing((RunRow r) -> runTime(r.run())).reversed());
+        return rows;
+    }
+
+    public Overview overview(Access a) {
+        TenantDef t = a.tenant();
+        List<InstanceSummary> instances = t.instances().stream()
+                .map(id -> summary(t, registry.instance(id).orElseThrow())).toList();
+        List<RunRow> runs = runRows(t);
+        Instant dayAgo = Instant.now().minus(Duration.ofDays(1));
+        List<RunRow> lastDay = runs.stream().filter(r -> r.run().createdAt() != null
+                && r.run().createdAt().toInstant().isAfter(dayAgo)).toList();
+        int succeeded = (int) lastDay.stream().filter(r -> "succeeded".equals(r.run().status())).count();
+        int failed = (int) lastDay.stream().filter(r -> "failed".equals(r.run().status())).count();
+        int running = (int) runs.stream()
+                .filter(r -> "running".equals(r.run().status()) || "accepted".equals(r.run().status())).count();
+        List<JobRow> failingJobs = new ArrayList<>();
+        List<WindowRow> activeWindows = new ArrayList<>();
+        for (String id : t.instances()) {
+            InstanceDef def = registry.instance(id).orElseThrow();
+            InstanceSnapshot s = snapshots.get(id);
+            jobs(t, s).stream().filter(TenantViews::jobFailing)
+                    .forEach(j -> failingJobs.add(new JobRow(id, def.name(), j)));
+            SyncWindowReport w = windows(t, s);
+            if (w != null) {
+                nonNull(w.windows()).stream().filter(x -> Boolean.TRUE.equals(x.active()))
+                        .forEach(x -> activeWindows.add(new WindowRow(id, def.name(), x)));
+            }
+        }
+        Kpis kpis = new Kpis(
+                (int) instances.stream().filter(i -> i.connection().state() == Connection.State.UP).count(),
+                instances.size(), instances.stream().mapToInt(i -> zeroIfNull(i.projectsRunning())).sum(),
+                instances.stream().mapToInt(i -> zeroIfNull(i.projects())).sum(), lastDay.size(), succeeded, failed,
+                succeeded + failed == 0 ? null : (double) succeeded / (succeeded + failed), running,
+                failingJobs.size());
+        return new Overview(ref(a), can(a), instances, kpis, runs.stream().limit(OVERVIEW_RUNS).toList(), failingJobs,
+                activeWindows);
+    }
+
+    public Runs runs(Access a) {
+        TenantDef t = a.tenant();
+        List<RunRow> rows = runRows(t);
+        List<String> repos = rows.stream().map(r -> r.run().repository()).filter(Objects::nonNull).distinct()
+                .sorted().toList();
+        return new Runs(ref(a), rows, repos, instanceRefs(t));
+    }
+
+    private List<InstanceRef> instanceRefs(TenantDef t) {
+        return t.instances().stream().map(id -> new InstanceRef(id, registry.instance(id).orElseThrow().name()))
+                .toList();
+    }
+
+    public InstanceView instance(Access a, String instanceId) {
+        TenantDef t = a.tenant();
+        InstanceDef def = access.instance(instanceId);
+        InstanceSnapshot s = snapshots.get(instanceId);
+        return new InstanceView(ref(a), can(a), summary(t, def), narrowed(s.projects(), s.projects().data() == null ? null : projects(t, s)),
+                narrowed(s.stacks(), s.stacks().data() == null ? null : stacks(t, s)),
+                narrowed(s.jobs(), s.jobs().data() == null ? null : jobs(t, s)),
+                narrowed(s.syncWindows(), windows(t, s)), narrowed(s.runs(), s.runs().data() == null ? null : runs(t, s)));
+    }
+
+    /** A project, fetched live from doco-cd; falls back to the snapshot when that fails. 404 when not visible. */
+    public ProjectView project(Access a, String instanceId, String name, String context) {
+        TenantDef t = a.tenant();
+        InstanceDef def = access.instance(instanceId);
+        InstanceSnapshot s = snapshots.get(instanceId);
+        String ctx = context == null || context.isBlank() ? def.contexts().getFirst() : context;
+        ProjectRow cached = projects(t, s).stream().filter(p -> p.name().equals(name) && p.context().equals(ctx))
+                .findFirst().orElse(null);
+        ProjectRow row = cached;
+        boolean live = false;
+        String error = null;
+        try {
+            var containers = DocoCdClients.call(def.name(),
+                    () -> clients.read(instanceId).project(name, ctx).content());
+            ComposeProject project = new ComposeProject(name, name,
+                    cached == null ? null : cached.status(), cached == null ? null : cached.configFiles(),
+                    cached == null ? null : cached.reason());
+            row = monitor.row(ctx, project, containers == null ? List.of() : containers);
+            live = true;
+        } catch (DocoCdException e) {
+            error = e.status() == 404 ? "doco-cd does not know this project (anymore)" : e.getMessage();
+        }
+        if (row == null || !t.coversRepository(row.repository())) {
+            throw new NotFoundException();
+        }
+        String repo = row.repository();
+        List<RunRow> runs = repo == null ? List.of()
+                : runs(t, s).stream()
+                        .filter(r -> r.repository() != null
+                                && RepoUrls.normalize(r.repository()).equals(RepoUrls.normalize(repo)))
+                        .map(r -> new RunRow(instanceId, def.name(), r)).limit(20).toList();
+        return new ProjectView(ref(a), can(a), new InstanceRef(def.id(), def.name()), row, live, error, runs);
+    }
+
+    /** A Swarm stack, fetched live; 404 when not visible. */
+    public StackView stack(Access a, String instanceId, String name, String context) {
+        TenantDef t = a.tenant();
+        InstanceDef def = access.instance(instanceId);
+        InstanceSnapshot s = snapshots.get(instanceId);
+        String ctx = context == null || context.isBlank() ? def.contexts().getFirst() : context;
+        List<StackService> services = stacks(t, s).stream().filter(x -> name.equals(x.stack())).toList();
+        boolean live = false;
+        String error = null;
+        try {
+            var raw = DocoCdClients.call(def.name(), () -> clients.read(instanceId).stack(name, ctx).content());
+            services = nonNull(raw).stream().map(x -> StackService.from(name, x))
+                    .filter(x -> t.coversRepository(x.labels().get(InstanceMonitor.LABEL_REPOSITORY)))
+                    .map(x -> new StackService(x.id(), x.name(), x.stack(), x.image(), x.mode(), x.replicas(),
+                            x.runningTasks(), x.desiredTasks(), x.updateState(), x.updateMessage(),
+                            monitor.mask(x.labels())))
+                    .toList();
+            live = true;
+        } catch (DocoCdException e) {
+            error = e.getMessage();
+        }
+        if (services.isEmpty()) {
+            throw new NotFoundException();
+        }
+        return new StackView(ref(a), can(a), new InstanceRef(def.id(), def.name()), name, services, live, error);
+    }
+
+    public Repos repos(Access a) {
+        TenantDef t = a.tenant();
+        List<RepoView> views = registry.repositoriesOf(t).stream().map(r -> repoView(t, r)).toList();
+        return new Repos(ref(a), can(a), views);
+    }
+
+    RepoView repoView(TenantDef t, RepoDef repo) {
+        RepoStatus status = git.status(repo.id());
+        List<DeployTarget> targets = new ArrayList<>();
+        for (String id : registry.deployTargets(t, repo)) {
+            InstanceDef def = registry.instance(id).orElseThrow();
+            InstanceSnapshot s = snapshots.get(id);
+            Run last = nonNull(s.runs().data()).stream()
+                    .filter(r -> r.repository() != null && RepoUrls.normalize(r.repository()).equals(repo.repoName()))
+                    .max(Comparator.comparing(TenantViews::runTime)).orElse(null);
+            Set<String> revisions = new LinkedHashSet<>();
+            nonNull(s.projects().data()).stream()
+                    .filter(p -> p.repository() != null && RepoUrls.normalize(p.repository()).equals(repo.repoName()))
+                    .map(ProjectRow::revision).filter(Objects::nonNull).forEach(revisions::add);
+            nonNull(s.stacks().data()).stream()
+                    .filter(x -> repo.repoName().equals(
+                            RepoUrls.normalize(x.labels().get(InstanceMonitor.LABEL_REPOSITORY))))
+                    .map(x -> x.labels().get(InstanceMonitor.LABEL_REVISION)).filter(Objects::nonNull)
+                    .forEach(revisions::add);
+            Boolean drift = status.sha() == null || revisions.isEmpty() ? null
+                    : revisions.stream().anyMatch(r -> !r.equalsIgnoreCase(status.sha()));
+            List<String> blocking = new ArrayList<>();
+            SyncWindowReport w = s.syncWindows().data();
+            if (w != null) {
+                nonNull(w.windows()).stream()
+                        .filter(x -> Boolean.TRUE.equals(x.active()) && "deny".equalsIgnoreCase(x.kind())
+                                && (x.repositories() == null || x.repositories().isEmpty()
+                                        || x.repositories().stream()
+                                                .anyMatch(n -> RepoUrls.normalize(n).equals(repo.repoName()))))
+                        .forEach(x -> blocking.add(x.name()));
+            }
+            targets.add(new DeployTarget(id, def.name(), last, List.copyOf(revisions), drift,
+                    blocking.isEmpty() ? null : blocking));
+        }
+        return new RepoView(repo.id(), repo.name(), repo.displayUrl(), repo.repoName(), repo.reference().orElse(null),
+                status, targets);
+    }
+
+    public Connections connections(Access a) {
+        TenantDef t = a.tenant();
+        List<ConnectionRow> instances = t.instances().stream().map(id -> {
+            InstanceDef def = registry.instance(id).orElseThrow();
+            return new ConnectionRow(id, def.name(), def.url().toString(), snapshots.get(id).connection());
+        }).toList();
+        List<RepoView> repos = registry.repositoriesOf(t).stream().map(r -> repoView(t, r)).toList();
+        return new Connections(ref(a), can(a), instances, repos);
+    }
+
+    public Metrics metrics(Access a, String instanceId, String range) {
+        TenantDef t = a.tenant();
+        InstanceDef def = access.instance(instanceId);
+        Duration d = switch (range == null ? "24h" : range) {
+            case "1h" -> Duration.ofHours(1);
+            case "6h" -> Duration.ofHours(6);
+            default -> Duration.ofHours(24);
+        };
+        Predicate<String> filter = t::coversRepository;
+        return new Metrics(ref(a), new InstanceRef(def.id(), def.name()), range == null ? "24h" : range,
+                metrics.view(instanceId, d, 48, filter, Instant.now()));
+    }
+
+    /** Instance ids and repository ids a tenant's live events are about. */
+    public boolean concerns(TenantDef t, String type, String id) {
+        return switch (type) {
+            case "repository" -> registry.repositoriesOf(t).stream().anyMatch(r -> r.id().equals(id));
+            default -> t.instances().contains(id);
+        };
+    }
+
+    static <T> List<T> nonNull(List<T> list) {
+        return list == null ? List.of() : list;
+    }
+
+    @SuppressWarnings("unused")
+    private static <K, V> Map<K, V> nonNull(Map<K, V> map) {
+        return map == null ? Map.of() : map;
+    }
+}

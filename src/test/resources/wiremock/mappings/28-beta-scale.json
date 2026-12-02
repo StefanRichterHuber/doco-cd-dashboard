@@ -1,0 +1,23 @@
+{
+  "name": "beta-scale",
+  "priority": 4,
+  "request": {
+    "method": "POST",
+    "urlPath": "/beta/v1/api/stack/monitoring/scale",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "beta-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": "service scaled",
+      "job_id": "01a2372c-0000-7000-8000-000000000001"
+    }
+  }
+}

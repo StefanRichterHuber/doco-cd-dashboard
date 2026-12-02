@@ -1,0 +1,26 @@
+{
+  "name": "git-shop",
+  "priority": 3,
+  "request": {
+    "method": "GET",
+    "urlPath": "/git/acme/shop.git/info/refs",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Basic eC1hY2Nlc3MtdG9rZW46Z2l0LXRva2Vu"
+      }
+    },
+    "queryParameters": {
+      "service": {
+        "equalTo": "git-upload-pack"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/x-git-upload-pack-advertisement",
+      "Cache-Control": "no-cache"
+    },
+    "bodyFileName": "shop-info-refs.bin"
+  }
+}

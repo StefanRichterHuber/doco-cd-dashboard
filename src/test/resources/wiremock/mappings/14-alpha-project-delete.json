@@ -1,0 +1,23 @@
+{
+  "name": "alpha-project-delete",
+  "priority": 5,
+  "request": {
+    "method": "DELETE",
+    "urlPathPattern": "/alpha/v1/api/project/[^/]+",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": "project removed",
+      "job_id": "01a2372c-0000-7000-8000-000000000001"
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "name": "alpha-project-shop",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha/v1/api/project/shop-web",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": [
+        {
+          "ID": "c1",
+          "Name": "shop-web-app-1",
+          "Image": "ghcr.io/acme/shop:1.4.2",
+          "Project": "shop-web",
+          "Service": "app",
+          "State": "running",
+          "Status": "Up 35 minutes (healthy)",
+          "Health": "healthy",
+          "ExitCode": 0,
+          "Networks": [
+            "shop-web_default"
+          ],
+          "Labels": {
+            "cd.doco.metadata.manager": "doco-cd",
+            "cd.doco.source.name": "localhost/git/acme/shop",
+            "cd.doco.deployment.target.sha": "3f1c2a9b8e7d6c5b4a3928170615f4e3d2c1b0a9",
+            "cd.doco.deployment.target.ref": "refs/heads/main",
+            "cd.doco.deployment.name": "shop-web",
+            "cd.doco.deployment.timestamp": "2026-12-02T09:15:00Z",
+            "com.docker.compose.project": "shop-web",
+            "com.docker.compose.service": "app",
+            "shop.db_password": "hunter2"
+          }
+        },
+        {
+          "ID": "c2",
+          "Name": "shop-web-db-1",
+          "Image": "postgres:17",
+          "Project": "shop-web",
+          "Service": "db",
+          "State": "running",
+          "Status": "Up 2 days",
+          "Health": "",
+          "ExitCode": 0,
+          "Networks": [
+            "shop-web_default"
+          ],
+          "Labels": {
+            "cd.doco.metadata.manager": "doco-cd",
+            "cd.doco.source.name": "localhost/git/acme/shop",
+            "cd.doco.deployment.target.sha": "3f1c2a9b8e7d6c5b4a3928170615f4e3d2c1b0a9",
+            "cd.doco.deployment.target.ref": "refs/heads/main",
+            "cd.doco.deployment.name": "shop-web",
+            "cd.doco.deployment.timestamp": "2026-12-02T09:15:00Z",
+            "com.docker.compose.project": "shop-web",
+            "com.docker.compose.service": "db"
+          }
+        }
+      ],
+      "job_id": "01a2372c-0000-7000-8000-000000000001"
+    }
+  }
+}

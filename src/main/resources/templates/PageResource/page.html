@@ -1,0 +1,43 @@
+{#include layout}
+{#user}{page.me.user}{/user}
+{#title}{page.title} · {page.tenant.name} · doco-cd dashboard{/title}
+{#switcher}
+{#if page.me.tenants.size > 1}
+<wa-dropdown class="tenant-switcher">
+  <wa-button slot="trigger" size="s" appearance="outlined" with-caret>{page.tenant.name}</wa-button>
+  {#for t in page.me.tenants}
+  <wa-dropdown-item value="{t.id}" data-href="t/{t.id}" {#if t.id == page.tenant.id}checked type="checkbox"{/if}>{t.name}</wa-dropdown-item>
+  {/for}
+</wa-dropdown>
+{#else}
+<span class="tenant-name">{page.tenant.name}</span>
+{/if}
+{/switcher}
+{#body}
+<nav class="sidebar" aria-label="Main">
+  <a href="t/{page.tenant.id}" {#if page.active == 'overview'}aria-current="page"{/if}><wa-icon name="gauge"></wa-icon> Overview</a>
+  <a href="t/{page.tenant.id}/runs" {#if page.active == 'runs'}aria-current="page"{/if}><wa-icon name="clock-rotate-left"></wa-icon> Runs</a>
+  <a href="t/{page.tenant.id}/repos" {#if page.active == 'repos'}aria-current="page"{/if}><wa-icon name="code-branch"></wa-icon> Repositories</a>
+  <div class="nav-group">Instances</div>
+  {#for i in page.instances}
+  <a href="t/{page.tenant.id}/i/{i.id}" {#if page.active == i.id}aria-current="page"{/if}><wa-icon name="server"></wa-icon> {i.name}</a>
+  {/for}
+  {#if page.admin}
+  <div class="nav-group">Admin</div>
+  <a href="t/{page.tenant.id}/connections" {#if page.active == 'connections'}aria-current="page"{/if}><wa-icon name="plug"></wa-icon> Connections</a>
+  {/if}
+  <div class="nav-foot">Role: {page.tenant.role}</div>
+</nav>
+<main class="content">
+  <nav class="crumbs" aria-label="Breadcrumb">
+    <a href="t/{page.tenant.id}">{page.tenant.name}</a>
+    {#for c in page.crumbs}
+    <span class="sep">/</span>
+    {#if c.href}<a href="{c.href}">{c.label}</a>{#else}<span aria-current="page">{c.label}</span>{/if}
+    {/for}
+  </nav>
+  <script type="application/json" id="dcd-initial">{page.initial.raw}</script>
+  <{page.component}{#for a in page.attrs} {a.name}="{a.value}"{/for}></{page.component}>
+</main>
+{/body}
+{/include}

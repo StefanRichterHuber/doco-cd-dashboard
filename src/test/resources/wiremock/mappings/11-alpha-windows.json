@@ -1,0 +1,23 @@
+{
+  "name": "alpha-windows",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha/v1/api/sync-windows",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"content\": {\"time\": \"{{now offset='+0 seconds'}}\", \"windows\": [{\"name\": \"shop-freeze\", \"kind\": \"deny\", \"schedule\": \"0 18 * * 5\", \"duration\": \"60h\", \"timezone\": \"Europe/Berlin\", \"repositories\": [\"localhost/git/acme/shop\"], \"deployments\": [], \"contexts\": [], \"manual_sync\": true, \"active\": false, \"next_start\": \"{{now offset='+3 days'}}\"}, {\"name\": \"night-maintenance\", \"kind\": \"allow\", \"schedule\": \"0 1 * * *\", \"duration\": \"4h\", \"timezone\": \"UTC\", \"repositories\": [], \"deployments\": [], \"contexts\": [], \"manual_sync\": false, \"active\": true, \"active_since\": \"{{now offset='-1 hours'}}\", \"active_until\": \"{{now offset='+3 hours'}}\"}]}, \"job_id\": \"01a2372c-0000-7000-8000-000000000001\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

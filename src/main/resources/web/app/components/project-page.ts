@@ -1,0 +1,139 @@
+// One Compose project: source, containers with state, labels and networks, actions and recent runs.
+import { css, html, nothing } from 'lit';
+import { LiveElement } from './live-element';
+import { containerVariant, projectVariant, shared } from './shared';
+import { enc, query, type ProjectView } from '../api';
+import type { LiveEvent } from '../live';
+import { dateTime, sha } from '../format';
+import { deleteProject, projectAction } from './actions';
+
+export class ProjectPage extends LiveElement<ProjectView> {
+  static properties = { instance: {}, project: {}, context: {} };
+
+  declare instance: string;
+  declare project: string;
+  declare context: string;
+
+  static styles = [
+    shared,
+    css`
+      dl {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: var(--wa-space-2xs) var(--wa-space-l);
+        margin: 0;
+        font-size: var(--wa-font-size-s);
+      }
+      dt {
+        color: var(--wa-color-text-quiet);
+      }
+      dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      .labels {
+        font-size: var(--wa-font-size-xs);
+      }
+      .labels td {
+        padding: 2px var(--wa-space-s);
+      }
+    `,
+  ];
+
+  protected path() {
+    return `api/t/${enc(this.tenant)}/i/${enc(this.instance)}/projects/${enc(this.project)}${query({ context: this.context })}`;
+  }
+
+  protected relevant(e: LiveEvent) {
+    return e.type === 'instance' && e.id === this.instance;
+  }
+
+  private async act(action: string) {
+    const p = this.data!.project;
+    const result =
+      action === 'delete'
+        ? await deleteProject(this.tenant, this.instance, p.name, p.context)
+        : await projectAction(this.tenant, this.instance, p.name, p.context, action);
+    if (result) {
+      if (action === 'delete') window.location.href = `t/${this.tenant}/i/${this.instance}`;
+      else this.reload();
+    }
+  }
+
+  render() {
+    const d = this.data;
+    if (!d) return this.error ? html`<wa-callout variant="danger">${this.error}</wa-callout>` : html`<wa-spinner></wa-spinner>`;
+    const p = d.project;
+    return html`<div class="stack">
+      <h1>
+        <wa-icon name="cubes"></wa-icon> ${p.name}
+        ${p.status ? html`<dcd-status variant=${projectVariant(p.status)} label=${p.status}></dcd-status>` : nothing}
+        ${this.loading ? html`<wa-spinner></wa-spinner>` : nothing}
+      </h1>
+      ${d.error ? html`<wa-callout variant="warning">${d.error}</wa-callout>` : nothing}
+      ${this.error ? html`<wa-callout variant="warning">Could not refresh: ${this.error}</wa-callout>` : nothing}
+      ${d.can.operate
+        ? html`<div class="toolbar">
+            <wa-button size="s" @click=${() => this.act('start')}><wa-icon slot="start" name="play"></wa-icon>Start</wa-button>
+            <wa-button size="s" @click=${() => this.act('stop')}><wa-icon slot="start" name="stop"></wa-icon>Stop</wa-button>
+            <wa-button size="s" @click=${() => this.act('restart')}><wa-icon slot="start" name="rotate-right"></wa-icon>Restart</wa-button>
+            <wa-button size="s" @click=${() => this.act('recreate')}><wa-icon slot="start" name="rotate"></wa-icon>Recreate</wa-button>
+            ${d.can.admin
+              ? html`<wa-button size="s" variant="danger" appearance="outlined" @click=${() => this.act('delete')}>
+                  <wa-icon slot="start" name="trash"></wa-icon>Remove…</wa-button>`
+              : nothing}
+          </div>`
+        : nothing}
+      <wa-card>
+        <h2>Source</h2>
+        <dl style="margin-top: var(--wa-space-s)">
+          <dt>Instance</dt><dd><a href="t/${this.tenant}/i/${d.instance.id}">${d.instance.name}</a> (context ${p.context})</dd>
+          <dt>Repository</dt><dd>${p.repository ?? html`<span class="muted">not deployed by doco-cd</span>`}</dd>
+          ${p.reference ? html`<dt>Reference</dt><dd>${p.reference}</dd>` : nothing}
+          ${p.revision ? html`<dt>Deployed revision</dt><dd class="mono">${p.revision}</dd>` : nothing}
+          ${p.deployedAt ? html`<dt>Deployed</dt><dd>${dateTime(p.deployedAt)}</dd>` : nothing}
+          ${p.configFiles ? html`<dt>Compose files</dt><dd class="mono">${p.configFiles}</dd>` : nothing}
+        </dl>
+      </wa-card>
+      <wa-card>
+        <h2>Containers</h2>
+        ${p.containers.length === 0
+          ? html`<div class="empty">No containers.</div>`
+          : html`<div class="scroll"><table>
+              <thead><tr><th>Service</th><th>State</th><th>Image</th><th>Status</th><th>Networks</th></tr></thead>
+              <tbody>
+                ${p.containers.map(
+                  (c) => html`<tr>
+                    <td><strong>${c.service ?? c.name}</strong><div class="muted small">${c.name}</div></td>
+                    <td><dcd-status variant=${containerVariant(c.state, c.health)}
+                      label=${[c.state, c.health].filter(Boolean).join(', ') || 'unknown'}></dcd-status>
+                      ${c.state === 'exited' && c.exitCode != null ? html`<div class="muted small">exit code ${c.exitCode}</div>` : nothing}</td>
+                    <td class="mono wrap">${c.image ?? '–'}</td>
+                    <td class="small">${c.status ?? ''}</td>
+                    <td class="small">${(c.networks ?? []).join(', ') || '–'}</td>
+                  </tr>
+                  ${c.labels && Object.keys(c.labels).length
+                    ? html`<tr><td colspan="5">
+                        <wa-details summary="Labels (${Object.keys(c.labels).length})" appearance="plain">
+                          <table class="labels"><tbody>
+                            ${Object.entries(c.labels).map(
+                              ([k, v]) => html`<tr><td class="mono">${k}</td><td class="mono wrap">${v}</td></tr>`,
+                            )}
+                          </tbody></table>
+                        </wa-details>
+                      </td></tr>`
+                    : nothing}`,
+                )}
+              </tbody>
+            </table></div>`}
+      </wa-card>
+      <wa-card>
+        <h2>Runs of ${p.repository ?? 'this project'}</h2>
+        <dcd-run-table .rows=${d.runs} tenant=${this.tenant} .showInstance=${false}></dcd-run-table>
+      </wa-card>
+      ${p.revision ? html`<div class="muted small">Deployed revision ${sha(p.revision)}.</div>` : nothing}
+    </div>`;
+  }
+}
+
+customElements.define('dcd-project-page', ProjectPage);

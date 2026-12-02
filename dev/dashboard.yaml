@@ -1,0 +1,50 @@
+# Configuration of `./mvnw quarkus:dev`: two fake doco-cd instances and a fake Git server, served by the WireMock
+# Dev Service from src/test/resources/wiremock. Log in through your identity provider (QUARKUS_OIDC_* in .env);
+# DEV_ADMIN_GROUP (in .env) names one of your groups, which becomes admin everywhere.
+# To use a real doco-cd instead, copy this file, change the URLs and keys, and set DASHBOARD_CONFIG to its path.
+dashboard:
+  refresh-interval: 10s
+  admin-groups:
+    - ${DEV_ADMIN_GROUP:dashboard-admins}
+  health:
+    git-interval: 1m
+  instances:
+    alpha:
+      name: Alpha (fake)
+      url: http://localhost:${quarkus.wiremock.devservices.port}/alpha
+      api-key: alpha-key
+      metrics-url: http://localhost:${quarkus.wiremock.devservices.port}/alpha-metrics/metrics
+    beta:
+      name: Beta (fake, Swarm)
+      url: http://localhost:${quarkus.wiremock.devservices.port}/beta
+      api-key: beta-key
+  repositories:
+    shop:
+      name: Shop
+      url: http://localhost:${quarkus.wiremock.devservices.port}/git/acme/shop.git
+      reference: main
+      instances: [alpha]
+      auth:
+        token: git-token
+        allow-insecure: true
+    docs:
+      name: Docs
+      url: http://localhost:${quarkus.wiremock.devservices.port}/git/acme/docs.git
+      reference: v1.0
+      instances: [alpha]
+    infra:
+      name: Infra (SSH)
+      url: git@github.com:acme/infra.git
+      instances: [beta]
+  tenants:
+    acme:
+      name: ACME (everything)
+      instances: [alpha, beta]
+      roles:
+        admin: [acme-admins]
+    shop-team:
+      name: Shop team
+      instances: [alpha]
+      repositories: [shop]
+      roles:
+        operator: [shop-ops]

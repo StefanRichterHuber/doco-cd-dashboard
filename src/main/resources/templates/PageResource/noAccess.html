@@ -1,0 +1,14 @@
+{#include layout}
+{#user}{me.user}{/user}
+{#title}No access · doco-cd dashboard{/title}
+{#body}
+<main class="content narrow">
+  <wa-callout variant="warning">
+    <wa-icon slot="icon" name="triangle-exclamation"></wa-icon>
+    <strong>No tenant for {me.user}.</strong><br>
+    You are logged in, but none of your groups is mapped to a tenant of this dashboard. Ask an administrator to add
+    one of your groups to a tenant's roles (dashboard.tenants.&lt;id&gt;.roles).
+  </wa-callout>
+</main>
+{/body}
+{/include}

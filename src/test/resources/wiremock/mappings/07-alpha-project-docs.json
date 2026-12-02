@@ -1,0 +1,48 @@
+{
+  "name": "alpha-project-docs",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha/v1/api/project/docs-site",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": [
+        {
+          "ID": "c3",
+          "Name": "docs-site-web-1",
+          "Image": "nginx:1.29",
+          "Project": "docs-site",
+          "Service": "web",
+          "State": "exited",
+          "Status": "Exited (1) 3 hours ago",
+          "Health": "",
+          "ExitCode": 1,
+          "Networks": [
+            "docs-site_default"
+          ],
+          "Labels": {
+            "cd.doco.metadata.manager": "doco-cd",
+            "cd.doco.source.name": "localhost/git/acme/docs",
+            "cd.doco.deployment.target.sha": "b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7",
+            "cd.doco.deployment.target.ref": "refs/heads/main",
+            "cd.doco.deployment.name": "docs-site",
+            "cd.doco.deployment.timestamp": "2026-12-02T09:15:00Z",
+            "com.docker.compose.project": "docs-site",
+            "com.docker.compose.service": "web"
+          }
+        }
+      ],
+      "job_id": "01a2372c-0000-7000-8000-000000000001"
+    }
+  }
+}

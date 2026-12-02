@@ -1,0 +1,24 @@
+{
+  "name": "beta-projects",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/beta/v1/api/projects?",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "beta-key"
+      }
+    }
+  },
+  "response": {
+    "status": 403,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": "insufficient API key permissions",
+      "content": "",
+      "job_id": "x"
+    }
+  }
+}

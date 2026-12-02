@@ -1,0 +1,23 @@
+{
+  "name": "alpha-job-run",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPathPattern": "/alpha/v1/api/job/[^/]+/run",
+    "headers": {
+      "x-api-key": {
+        "equalTo": "alpha-key"
+      }
+    }
+  },
+  "response": {
+    "status": 202,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": "job started",
+      "job_id": "job-0001"
+    }
+  }
+}
