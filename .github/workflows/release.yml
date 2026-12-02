@@ -1,0 +1,105 @@
+name: Release
+
+# Push a tag vMAJOR.MINOR.PATCH (or vMAJOR.MINOR.PATCH-SUFFIX for a pre-release):
+#
+#   git tag -a v1.2.3 -m "v1.2.3" && git push origin v1.2.3
+#
+# Builds and tests that commit, publishes the image for amd64 and arm64 as
+# ghcr.io/<owner>/doco-cd-dashboard:1.2.3, :1.2, :1 and :latest (a pre-release only as :1.2.3-SUFFIX),
+# then creates the GitHub release with notes generated from the merged pull requests and commits.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the GitHub release
+      packages: write # the image on ghcr.io
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Version from the tag
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-SUFFIX"
+            exit 1
+          fi
+          if [[ "$version" == *-* ]]; then
+            prerelease=true
+            additional=""
+          else
+            prerelease=false
+            minor="${version%.*}"
+            additional="$minor,${minor%.*},latest"
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/doco-cd-dashboard"
+          {
+            echo "version=$version"
+            echo "prerelease=$prerelease"
+            echo "additional=$additional"
+            echo "image=$image"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing $version as $image ($([ "$prerelease" = true ] && echo pre-release || echo "also $additional"))"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build, test and publish the image
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ADDITIONAL: ${{ steps.version.outputs.additional }}
+        run: |
+          args=(
+            -Dquarkus.application.version="$VERSION"
+            -Dquarkus.container-image.build=true
+            -Dquarkus.container-image.push=true
+            -Dquarkus.container-image.group="${GITHUB_REPOSITORY_OWNER,,}"
+            -Dquarkus.container-image.tag="$VERSION"
+            "-Dquarkus.docker.buildx.platform=linux/amd64,linux/arm64"
+            '-Dquarkus.container-image.labels."org.opencontainers.image.version"='"$VERSION"
+            '-Dquarkus.container-image.labels."org.opencontainers.image.revision"='"$GITHUB_SHA"
+          )
+          if [ -n "$ADDITIONAL" ]; then
+            args+=(-Dquarkus.container-image.additional-tags="$ADDITIONAL")
+          fi
+          ./mvnw -B verify "${args[@]}"
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          IMAGE: ${{ steps.version.outputs.image }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          flags=(--verify-tag --generate-notes --title "$GITHUB_REF_NAME")
+          if [ "$PRERELEASE" = true ]; then
+            flags+=(--prerelease)
+          fi
+          # shellcheck disable=SC2016 # the backticks are Markdown
+          printf 'Container image (amd64, arm64):\n\n```sh\ndocker pull %s:%s\n```\n' "$IMAGE" "$VERSION" > notes.md
+          gh release create "$GITHUB_REF_NAME" "${flags[@]}" --notes-file notes.md

@@ -75,10 +75,29 @@ python3 scripts/generate-icons.py
 
 ## Container image
 
+The Quarkus Docker extension builds the image from
+[src/main/docker/Dockerfile.jvm](../src/main/docker/Dockerfile.jvm) in the package phase. It is off by default, so a
+plain `./mvnw verify` builds no image:
+
 ```sh
-./mvnw package
-docker build -f src/main/docker/Dockerfile.jvm -t doco-cd-dashboard .
+./mvnw package -Dquarkus.container-image.build=true   # ghcr.io/stefanrichterhuber/doco-cd-dashboard:<version>
 ```
 
-CI ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) builds and tests every push. On `main` and on version tags
-it publishes the image to `ghcr.io`.
+Registry, group, name and the OCI labels are set in `application.properties`.
+
+## CI and releases
+
+[ci.yml](../.github/workflows/ci.yml) builds and tests every push and pull request, and builds the image. Pushes to
+`main` also publish the image for amd64 and arm64 as `:main` and `:sha-<commit>`.
+
+[release.yml](../.github/workflows/release.yml) runs on version tags:
+
+```sh
+git tag -a v1.2.3 -m "v1.2.3"
+git push origin v1.2.3
+```
+
+It builds and tests the tagged commit and publishes the image as `:1.2.3`, `:1.2`, `:1` and `:latest`. It then
+creates the GitHub release, with notes generated from the changes since the previous tag. A pre-release tag such as
+`v1.3.0-rc.1` is published only under its own version and marked as a pre-release. The version comes from the tag;
+the version in `pom.xml` is not changed.

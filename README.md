@@ -53,9 +53,10 @@ memory (for 7 days), so they start over when doco-cd restarts.
    docker compose -f examples/compose.yaml up -d
    ```
 
-The image is `ghcr.io/stefanrichterhuber/doco-cd-dashboard`. It serves the UI on port 8080 and the health
-endpoints on port 9000. It reads its configuration from `/config/dashboard.yaml`; set `DASHBOARD_CONFIG` to change
-the path.
+The image is `ghcr.io/stefanrichterhuber/doco-cd-dashboard` (amd64 and arm64). Its tags are the release versions
+(`1.2.3`, `1.2`, `1`), `latest` for the newest release and `main` for the current development state. It serves the
+UI on port 8080 and the health endpoints on port 9000. It reads its configuration from `/config/dashboard.yaml`; set
+`DASHBOARD_CONFIG` to change the path.
 
 If the configuration is invalid, the dashboard does not start. It logs every problem at once:
 

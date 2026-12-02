@@ -1,26 +1,19 @@
 ####
 # This Dockerfile is used in order to build a container that runs the Quarkus application in JVM mode
 #
-# Before building the container image run:
+# The Quarkus Docker extension builds it during the package phase:
 #
-# ./mvnw package
+# ./mvnw package -Dquarkus.container-image.build=true
 #
-# Then, build the image with:
+# which tags it ghcr.io/stefanrichterhuber/doco-cd-dashboard:<version> (see application.properties). Run it with:
 #
-# docker build -f src/main/docker/Dockerfile.jvm -t quarkus/doco-cd-dashboard-jvm .
-#
-# Then run the container using:
-#
-# docker run -i --rm -p 8080:8080 quarkus/doco-cd-dashboard-jvm
+# docker run -i --rm -p 8080:8080 -p 9000:9000 -v ./dashboard.yaml:/config/dashboard.yaml:ro \
+#   ghcr.io/stefanrichterhuber/doco-cd-dashboard:1.0.0-SNAPSHOT
 #
 # If you want to include the debug port into your docker image
 # you will have to expose the debug port (default 5005 being the default) like this :  EXPOSE 8080 5005.
 # Additionally you will have to set -e JAVA_DEBUG=true and -e JAVA_DEBUG_PORT=*:5005
 # when running the container
-#
-# Then run the container using :
-#
-# docker run -i --rm -p 8080:8080 quarkus/doco-cd-dashboard-jvm
 #
 # This image uses the `run-java.sh` script to run the application.
 # This scripts computes the command line to execute your Java application, and

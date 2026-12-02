@@ -87,6 +87,11 @@
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-arc</artifactId>
         </dependency>
+        <!-- Container image from src/main/docker/Dockerfile.jvm; built with -Dquarkus.container-image.build=true -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-container-image-docker</artifactId>
+        </dependency>
 
         <!-- Frontend: TypeScript and Lit, bundled at build time by esbuild without Node.js -->
         <dependency>
