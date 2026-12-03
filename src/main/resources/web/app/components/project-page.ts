@@ -6,6 +6,8 @@ import { enc, query, type Annotation, type Container, type ProjectView } from '.
 import type { LiveEvent } from '../live';
 import { dateTime, sha } from '../format';
 import { deleteProject, projectAction } from './actions';
+import { alertsBadge } from './alerts-list';
+import { openIssueDialog } from './issue-dialog';
 
 export class ProjectPage extends LiveElement<ProjectView> {
   static properties = { instance: {}, project: {}, context: {} };
@@ -80,6 +82,7 @@ export class ProjectPage extends LiveElement<ProjectView> {
         <wa-icon name="cubes"></wa-icon> ${p.name}
         <span title=${p.status ? `docker compose: ${p.status}` : ''}>
           <dcd-status variant=${projectBadge(p).variant} label=${projectBadge(p).label}></dcd-status></span>
+        ${alertsBadge(d.alerts.alerts)}
         ${this.loading ? html`<wa-spinner></wa-spinner>` : nothing}
       </h1>
       ${d.error ? html`<wa-callout variant="warning">${d.error}</wa-callout>` : nothing}
@@ -110,6 +113,20 @@ export class ProjectPage extends LiveElement<ProjectView> {
           ${p.configFiles ? html`<dt>Compose files</dt><dd class="mono">${p.configFiles}</dd>` : nothing}
         </dl>
       </wa-card>
+      ${d.alerts.alerts.length || d.alerts.error
+        ? html`<wa-card>
+            <h2>Alerts</h2>
+            ${d.alerts.error ? html`<wa-callout variant="warning" size="s">${d.alerts.error}</wa-callout>` : nothing}
+            <dcd-alerts .alerts=${d.alerts.alerts}
+              .onReport=${d.issues && d.can.operate
+                ? (a: { name: string; service?: string }) =>
+                    openIssueDialog(
+                      { tenant: this.tenant, instance: this.instance, project: p.name, context: p.context },
+                      { type: 'alert', alert: a.name, service: a.service },
+                    )
+                : undefined}></dcd-alerts>
+          </wa-card>`
+        : nothing}
       <wa-card>
         <h2>Containers</h2>
         ${p.containers.length === 0
@@ -152,7 +169,15 @@ export class ProjectPage extends LiveElement<ProjectView> {
         ? html`<wa-card>
             <h2>Logs</h2>
             <dcd-logs-panel tenant=${this.tenant} instance=${this.instance} project=${p.name} context=${p.context}
+              ?can-report=${d.issues && d.can.operate}
               .services=${[...new Set(p.containers.map((c) => c.service).filter((s): s is string => !!s))]}></dcd-logs-panel>
+          </wa-card>`
+        : nothing}
+      ${d.issues
+        ? html`<wa-card>
+            <h2>Issues</h2>
+            <dcd-issues tenant=${this.tenant} instance=${this.instance} project=${p.name} context=${p.context}
+              ?can-create=${d.can.operate && d.logs}></dcd-issues>
           </wa-card>`
         : nothing}
       <wa-card>

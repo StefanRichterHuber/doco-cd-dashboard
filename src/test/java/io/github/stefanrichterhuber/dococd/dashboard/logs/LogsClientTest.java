@@ -54,6 +54,51 @@ class LogsClientTest {
     }
 
     @Test
+    void bucketsAreAlignedToTheStep() {
+        List<Instant> b = LogsClient.buckets(Instant.parse("2026-12-02T10:01:30Z"), Instant.parse("2026-12-02T10:07:00Z"),
+                Duration.ofMinutes(2));
+        assertEquals(List.of(Instant.parse("2026-12-02T10:00:00Z"), Instant.parse("2026-12-02T10:02:00Z"),
+                Instant.parse("2026-12-02T10:04:00Z"), Instant.parse("2026-12-02T10:06:00Z")), b);
+    }
+
+    @Test
+    void theHitsRequestGroupsByLevelWithTheEscapedFilter() {
+        URI uri = LogsClient.hitsUri(new LogsDef(URI.create("http://vl:9428"), "pi"),
+                new LogFilter("pi", "shop", null, List.of(), "a\" b"), Instant.parse("2026-12-02T10:00:00Z"),
+                Instant.parse("2026-12-02T11:00:00Z"), Duration.ofMinutes(2));
+        assertEquals("/select/logsql/hits", uri.getPath());
+        String q = java.net.URLDecoder.decode(uri.getRawQuery(), StandardCharsets.UTF_8);
+        assertTrue(q.contains("query=host:=\"pi\" project:=\"shop\" i(\"a\\\" b\")"), q);
+        assertTrue(q.contains("start=2026-12-02T10:00:00Z") && q.contains("end=2026-12-02T11:00:00Z"), q);
+        assertTrue(q.contains("step=120s") && q.contains("field=level"), q);
+    }
+
+    @Test
+    void missingBucketsAreZeroAndUnknownLevelsCountAsUnknown() {
+        LogsClient client = new LogsClient(JsonMapper.builder().build());
+        List<Instant> buckets = LogsClient.buckets(Instant.parse("2026-12-02T10:00:00Z"),
+                Instant.parse("2026-12-02T10:06:00Z"), Duration.ofMinutes(2));
+        var answer = JsonMapper.builder().build().readTree("""
+                {"hits": [
+                  {"fields": {"level": "error"}, "timestamps": ["2026-12-02T10:02:00Z"], "values": [3], "total": 3},
+                  {"fields": {"level": "info"}, "timestamps": ["2026-12-02T09:58:00Z", "2026-12-02T10:00:00Z",
+                    "2026-12-02T10:04:00Z"], "values": [100, 5, 7], "total": 112},
+                  {"fields": {"level": ""}, "timestamps": ["2026-12-02T10:04:00Z"], "values": [1], "total": 1},
+                  {"fields": {"level": "TRACE"}, "timestamps": ["2026-12-02T10:04:00Z"], "values": [2], "total": 2}
+                ]}""");
+        var counts = LogsClient.counts(answer, buckets, Duration.ofMinutes(2));
+        assertEquals(List.of("error", "info", "unknown"), List.copyOf(counts.keySet()));
+        assertEquals(List.of(0L, 3L, 0L), boxed(counts.get("error")));
+        assertEquals(List.of(5L, 0L, 7L), boxed(counts.get("info"))); // 09:58 lies before the window
+        assertEquals(List.of(0L, 0L, 3L), boxed(counts.get("unknown")));
+        assertNull(client.parse("not json"));
+    }
+
+    static List<Long> boxed(long[] values) {
+        return java.util.Arrays.stream(values).boxed().toList();
+    }
+
+    @Test
     void linesAreParsedWithoutColourCodes() {
         LogsClient client = new LogsClient(JsonMapper.builder().build());
         var line = client.parse("{\"_time\":\"2026-12-02T10:00:00Z\",\"_msg\":\"\\u001b[32minfo\\u001b[39m: ready\","

@@ -73,6 +73,8 @@
             "com.docker.compose.project": "shop-web",
             "com.docker.compose.service": "app",
             "shop.db_password": "hunter2",
+            "doco-cd-dashboard.on-alert.LogErrorsSustained": "issue, restart, job:shop-web-backup-1, deploy, job:other-job",
+            "doco-cd-dashboard.on-alert.LogCrash": "recreate, issue:missing-template",
             "com.centurylinklabs.watchtower.enable": "false",
             "traefik.enable": "true",
             "traefik.http.routers.shop.entrypoints": "http",
@@ -110,7 +112,8 @@
             "cd.doco.deployment.name": "shop-web",
             "cd.doco.deployment.timestamp": "2026-12-02T09:15:00Z",
             "com.docker.compose.project": "shop-web",
-            "com.docker.compose.service": "db"
+            "com.docker.compose.service": "db",
+            "doco-cd-dashboard.on-alert.LogErrorsSustained": "issue"
           }
         },
         {

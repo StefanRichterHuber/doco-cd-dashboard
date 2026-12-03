@@ -26,6 +26,7 @@ tenants). [examples/dashboard.yaml](../examples/dashboard.yaml) is a commented e
 | `DOCO_CD_METRICS_URL` | Optional: doco-cd's metrics endpoint, e.g. `http://doco-cd:9120/metrics` |
 | `DOCO_CD_PUBLISHED_HOST` | Optional: host for the port links (see `published-host` below) |
 | `DOCO_CD_LOGS_URL`, `DOCO_CD_LOGS_HOST` | Optional: VictoriaLogs URL and the `host` field of this host's logs (default `docker`); see [Logs](logs.md) |
+| `DOCO_CD_PROMETHEUS_URL`, `DOCO_CD_PROMETHEUS_LABELS` | Optional: Prometheus API for this host's alerts, and the labels that mark them (`host=my-host,env=prod`); see [Alerts](alerts.md) |
 
 They can be combined with a `dashboard.yaml` that configures more instances, repositories or tenants.
 
@@ -110,6 +111,7 @@ All keys are under `dashboard:`.
 | `masked-labels` | names containing password, secret, token, api key, credential, private key | Regular expression for label names whose values are hidden |
 | `auth.mode` | `oidc` | `none`: no login, see [Without login](#without-login) |
 | `auth.anonymous-role` | `viewer` | With `auth.mode: none`: the role everyone gets |
+| `public-url` | – | The dashboard's address, e.g. `https://dashboard.example.com`; for the project link in issues |
 | **`instances.<id>`** | | A doco-cd instance |
 | `.name` | id | Display name |
 | `.url` | required | doco-cd's `HTTP_PORT` base URL, without `/v1` |
@@ -117,6 +119,8 @@ All keys are under `dashboard:`.
 | `.metrics-url` | – | doco-cd's `METRICS_PORT` endpoint, e.g. `http://doco-cd:9120/metrics`; enables the Metrics tab and the version display |
 | `.logs.url` | – | VictoriaLogs base URL, e.g. `http://victorialogs:9428`; enables the Logs card of the projects (see [Logs](logs.md)) |
 | `.logs.host` | required with `.logs.url` | Value of the `host` field for this instance's host |
+| `.prometheus.url` | – | Prometheus-compatible API, e.g. `http://prometheus:9090`; shows this host's alerts (see [Alerts](alerts.md)) |
+| `.prometheus.labels` | – | Label values all of this host's alerts carry, e.g. `host: prod-docker-1` |
 | `.contexts` | `[default]` | Docker contexts doco-cd manages on this host |
 | `.swarm` | `auto` | `auto`, `true` or `false`: whether to show stacks |
 | `.timeout` / `.action-timeout` | `10s` / `120s` | For reading state / for actions |
@@ -130,12 +134,25 @@ All keys are under `dashboard:`.
 | `.instances` | all of the tenant | Instances "Deploy now" may ask to poll it |
 | `.auth.token` / `.auth.token-file` | – | Access token for a private repository (HTTPS only) |
 | `.auth.username` | `x-access-token` | User name sent with the token. GitHub: `x-access-token`, GitLab: `oauth2`, Gitea/Forgejo: any |
-| `.auth.allow-insecure` | `false` | Allow sending the token over plain HTTP |
+| `.auth.allow-insecure` | `false` | Allow sending the token over plain HTTP (also the issue token) |
+| `.issues.token` / `.issues.token-file` | – | A token that may write issues; turns issues on for the repository (see [Issues and reactions](reactions.md)) |
+| `.issues.type` | from the host: `github` for github.com, `gitlab` for gitlab.com | `gitea` (also Forgejo), `github` or `gitlab` |
+| `.issues.api-url`, `.issues.path` | from the clone URL | The host's API and the repository's path on it (`owner/name`) |
+| `.issues.by-type` | – | Template per issue type for this repository; wins over `issues.by-type` |
 | **`tenants.<id>`** | | Who sees what |
 | `.name` | id | Display name |
 | `.instances` | required | Instances of the tenant |
 | `.repositories` | – | When set, the tenant only sees runs, projects, stacks, jobs and sync windows of these repositories |
 | `.roles.viewer` / `.operator` / `.admin` | – | Groups per role; at least one is required (not used without login) |
+| `.reactions` | `false` | Whether alerts may start the reactions declared in the tenant's projects |
+| **`issues`** | | Issue templates, see [Issues and reactions](reactions.md#templates) |
+| `.templates.<name>` | – | A Qute template file; `default` is built in |
+| `.by-type.<type>` | `default` | Template for `logs`, `alert` or `alert:<alert name>` |
+| **`reactions`** | | Reactions to alerts from Alertmanager, see [Issues and reactions](reactions.md#reactions-to-alerts) |
+| `.enabled` | `false` | Turns `/hooks/alertmanager` on |
+| `.token` / `.token-file` | required when enabled | The bearer token Alertmanager sends |
+| `.dry-run` | `false` | Only log and answer what would happen |
+| `.cooldown` / `.max-per-hour` | `30m` / `20` | The same reaction of a service at most once per cooldown; at most so many reactions per hour |
 | **`annotations`** | | |
 | `.disabled` | – | Ids of [annotation providers](annotations.md) to turn off |
 | **`health`** | | |
@@ -159,7 +176,7 @@ everywhere. Users who belong to no tenant see a "no access" page. Tenants a user
 | Dashboard role | May |
 | --- | --- |
 | viewer | See everything of the tenant |
-| operator | ... and start, stop, restart, recreate projects; scale, restart, run stack services; run jobs; deploy repositories |
+| operator | ... and start, stop, restart, recreate projects; scale, restart, run stack services; run jobs; deploy repositories; open issues |
 | admin | ... and remove projects and stacks; compact Git mirrors |
 
 ## doco-cd API keys
@@ -178,6 +195,8 @@ You can also list permissions explicitly. The dashboard reads with `runs:read`, 
 `projects:inspect` and `stacks:inspect`. Its actions need `projects:control`, `projects:delete`, `stacks:control`,
 `stacks:delete`, `jobs:trigger`, `poll:trigger` and `mirrors:compact`. When the key lacks a permission, the
 dashboard says which one, both on the page that needs it and in the health checks.
+
+Issue tokens (`repositories.<id>.issues.token`) are used only to list, open and comment on the dashboard's issues.
 
 Git tokens in `repositories.<id>.auth` are used only by the dashboard (health check, current revision, drift).
 doco-cd's poll API has no per-repository credentials, so for private repositories doco-cd still needs its own

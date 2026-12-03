@@ -49,6 +49,20 @@ public final class RepoUrls {
         return name.toLowerCase(Locale.ROOT);
     }
 
+    /** The host of a clone URL (HTTPS, ssh:// or scp-like), without user and port. */
+    public static String host(String url) {
+        String name = normalize(url);
+        int slash = name.indexOf('/');
+        return slash < 0 ? name : name.substring(0, slash);
+    }
+
+    /** The repository's path on its host, without ".git": acme/app for git@github.com:acme/app.git. */
+    public static String path(String url) {
+        String name = normalize(url);
+        int slash = name.indexOf('/');
+        return slash < 0 ? "" : name.substring(slash + 1);
+    }
+
     /** Whether the URL uses SSH (scp-like or ssh://), which the dashboard does not probe. */
     public static boolean isSsh(String url) {
         String s = url.trim();

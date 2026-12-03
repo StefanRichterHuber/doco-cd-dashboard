@@ -284,6 +284,34 @@ export interface InstanceView {
   jobs: Section<ScheduledJob[]>;
   syncWindows: Section<SyncWindowReport>;
   runs: Section<Run[]>;
+  alerts: InstanceAlerts;
+}
+
+/** A firing or pending alert of the instance's Prometheus; project and service come from its labels. */
+export interface Alert {
+  name: string;
+  state: 'firing' | 'pending';
+  severity?: string;
+  summary?: string;
+  description?: string;
+  activeAt?: string;
+  project?: string;
+  service?: string;
+  labels: Record<string, string>;
+}
+
+/** configured: whether the instance has a Prometheus connection; host: alerts not about a project of the tenant. */
+export interface InstanceAlerts {
+  configured: boolean;
+  error?: string;
+  host: Alert[];
+  projects: Record<string, Alert[]>;
+}
+
+export interface ProjectAlerts {
+  configured: boolean;
+  error?: string;
+  alerts: Alert[];
 }
 
 export interface ProjectView {
@@ -296,6 +324,80 @@ export interface ProjectView {
   runs: RunRow[];
   /** Whether the instance has a log store for this project (the Logs card). */
   logs: boolean;
+  alerts: ProjectAlerts;
+  /** Whether the project's repository has issues configured. */
+  issues: boolean;
+}
+
+/** One finding of an issue: an error (by its signature) or an alert's start. */
+export interface Finding {
+  hash: string;
+  kind: 'error' | 'alert';
+  service?: string;
+  text: string;
+  example?: string;
+  count: number;
+  lastSeen?: string;
+}
+
+export interface IssueRow {
+  number: number;
+  title: string;
+  open: boolean;
+  url: string;
+  /** logs or alert:<name> */
+  type: string;
+  updatedAt?: string;
+}
+
+export interface IssueList {
+  configured: boolean;
+  repository?: string;
+  issuesPage?: string;
+  issues: IssueRow[];
+  error?: string;
+}
+
+/** What an issue is about: the Logs card's window, or an alert. */
+export interface IssueRequest {
+  type: 'logs' | 'alert';
+  context?: string;
+  alert?: string;
+  service?: string;
+  range?: string;
+  end?: string;
+  q?: string;
+  template?: string;
+  title?: string;
+  body?: string;
+  comment?: string;
+  labels?: string[];
+  assignees?: string[];
+  appendTo?: number;
+}
+
+export interface IssuePreview {
+  type: string;
+  key: string;
+  template: string;
+  templates: string[];
+  title: string;
+  body: string;
+  comment: string;
+  labels: string[];
+  assignees: string[];
+  findings: Finding[];
+  /** How many findings the existing issue does not report yet (all without one). */
+  fresh: number;
+  existing?: IssueRow;
+  repository: string;
+  logsError?: string;
+}
+
+export interface IssueResult {
+  number: number;
+  url: string;
+  action: 'created' | 'commented' | 'reopened';
 }
 
 export interface LogLine {
@@ -315,6 +417,27 @@ export interface LogPage {
   to: string;
   lines: LogLine[];
   truncated: boolean;
+  error?: string;
+}
+
+/** A deployment of a project: from a doco-cd run, or the deployment label of its containers. */
+export interface Deploy {
+  at: string;
+  status?: string;
+  revision?: string;
+  trigger?: string;
+  source: 'run' | 'label';
+}
+
+/** Lines per level over time: columns are the bucket starts, levels one count per column. */
+export interface LogHistogram {
+  from: string;
+  to: string;
+  step: string;
+  columns: string[];
+  levels: Record<string, number[]>;
+  deploys: Deploy[];
+  query: string;
   error?: string;
 }
 
@@ -377,6 +500,8 @@ export interface ConnectionRow {
   name: string;
   url: string;
   connection: Connection;
+  /** The Prometheus connection for alerts; up is missing before the first check. */
+  prometheus?: { url: string; up?: boolean; error?: string; checkedAt?: string };
 }
 
 export interface Connections {
@@ -456,14 +581,16 @@ function sessionEnded(status: number): boolean {
   return true;
 }
 
-async function request<T>(method: string, path: string): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
     method,
     headers: {
       Accept: 'application/json',
       ...JAVASCRIPT,
       ...(method === 'GET' ? {} : { 'X-CSRF-TOKEN': csrfToken() }),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
+    body: body === undefined ? undefined : JSON.stringify(body),
     credentials: 'same-origin',
   });
   if (sessionEnded(response.status)) throw new ApiError('Session expired', response.status);
@@ -497,6 +624,8 @@ export async function sessionValid(): Promise<boolean> {
   }
 }
 export const post = <T = ActionResult>(path: string) => request<T>('POST', path);
+/** POST with a JSON body. */
+export const send = <T>(path: string, body: unknown) => request<T>('POST', path, body);
 export const del = <T = ActionResult>(path: string) => request<T>('DELETE', path);
 
 /** Query string from the defined values. */

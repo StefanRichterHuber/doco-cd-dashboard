@@ -108,6 +108,9 @@ mapping('alpha-project-shop', 'GET', urlPath='/alpha/v1/api/project/shop-web', r
                     {'URL': '0.0.0.0', 'TargetPort': 514, 'PublishedPort': 1514, 'Protocol': 'udp'}],
      'Labels': labels(SHOP, SHOP_SHA, 'shop-web', {
          'com.docker.compose.service': 'app', 'shop.db_password': 'hunter2',
+         # reactions to alerts; deploy is not allowed, other-job is not a job of this project
+         'doco-cd-dashboard.on-alert.LogErrorsSustained': 'issue, restart, job:shop-web-backup-1, deploy, job:other-job',
+         'doco-cd-dashboard.on-alert.LogCrash': 'recreate, issue:missing-template',
          'com.centurylinklabs.watchtower.enable': 'false',
          # Traefik: an http router that redirects and an https router behind an IP allowlist and auth from a file
          'traefik.enable': 'true',
@@ -125,7 +128,8 @@ mapping('alpha-project-shop', 'GET', urlPath='/alpha/v1/api/project/shop-web', r
          'traefik.http.routers.token-preview.rule': 'Host(`hidden.example.com`)'})},
     {'ID': 'c2', 'Name': 'shop-web-db-1', 'Image': 'postgres:17', 'Project': 'shop-web', 'Service': 'db', 'State': 'running',
      'Status': 'Up 2 days', 'Health': '', 'ExitCode': 0, 'Networks': ['shop-web_default'],
-     'Labels': labels(SHOP, SHOP_SHA, 'shop-web', {'com.docker.compose.service': 'db'})},
+     'Labels': labels(SHOP, SHOP_SHA, 'shop-web', {'com.docker.compose.service': 'db',
+                                                   'doco-cd-dashboard.on-alert.LogErrorsSustained': 'issue'})},
     # scheduled job container whose last run failed (see the shop-web-backup-1 job)
     {'ID': 'c5', 'Name': 'shop-web-backup-1', 'Image': 'postgres:17', 'Project': 'shop-web', 'Service': 'backup', 'State': 'exited',
      'Status': 'Exited (1) 1 hour ago', 'Health': '', 'ExitCode': 1, 'Networks': ['shop-web_default'],
@@ -276,4 +280,80 @@ mapping('git-shop-unauthorized', 'GET', urlPath='/git/acme/shop.git/info/refs', 
         headers={'WWW-Authenticate': 'Basic realm="git"', 'Content-Type': 'text/plain'}, body='Unauthorized', priority=8)
 mapping('git-docs', 'GET', urlPath='/git/acme/docs.git/info/refs', query={'service': {'equalTo': 'git-upload-pack'}},
         headers=git_headers, file='docs-info-refs.bin')
+# ---------------- alpha's log store: lines per level over time (/select/logsql/hits) ----------------
+# Buckets without lines are left out, as VictoriaLogs does; the -3 hours bucket lies outside a 1h window.
+mapping('alpha-logs-hits', 'GET', urlPath='/alpha-logs/select/logsql/hits', template=True,
+        query={'query': {'contains': 'host:="alpha-host" project:="shop-web"'}},
+        json_body={'hits': [
+            {'fields': {'level': 'error'}, 'timestamps': [now('-20 minutes'), now('-1 minutes')], 'values': [4, 1], 'total': 5},
+            {'fields': {'level': 'info'}, 'timestamps': [now('-3 hours'), now('-50 minutes'), now('-3 minutes')],
+             'values': [99, 30, 12], 'total': 141},
+            {'fields': {'level': ''}, 'timestamps': [now('-10 minutes')], 'values': [2], 'total': 2}]})
+
+# ---------------- alpha's Prometheus: active alerts (/api/v1/alerts) ----------------
+# A firing project alert, a pending service alert, a host alert, one of a project doco-cd does not know (counts as
+# host), one of another host and an inactive one (both must not show).
+def alert(name, state, labels, summary, active):
+    return {'labels': {'alertname': name, **labels}, 'annotations': {'summary': summary, 'description': ''},
+            'state': state, 'activeAt': active, 'value': '1.5e+01'}
+mapping('alpha-prometheus-alerts', 'GET', urlPath='/alpha-prometheus/api/v1/alerts', template=True, json_body={
+    'status': 'success', 'data': {'alerts': [
+        alert('LogErrorsSustained', 'firing', {'host': 'alpha-host', 'project': 'shop-web', 'severity': 'warning'},
+              'shop-web logs errors', now('-20 minutes')),
+        alert('LogCrash', 'pending', {'host': 'alpha-host', 'project': 'shop-web', 'service': 'app', 'severity': 'critical'},
+              'app panicked', now('-2 minutes')),
+        alert('DocsDown', 'firing', {'host': 'alpha-host', 'project': 'docs-site', 'severity': 'warning'},
+              'docs-site is down', now('-1 hours')),
+        alert('DiskAlmostFull', 'firing', {'host': 'alpha-host', 'severity': 'critical', 'mountpoint': '/data'},
+              'Disk /data is 93% full', now('-3 hours')),
+        alert('LogErrorsSustained', 'firing', {'host': 'alpha-host', 'project': 'old-thing', 'severity': 'warning'},
+              'old-thing logs errors', now('-5 hours')),
+        alert('LogCrash', 'firing', {'host': 'other-host', 'project': 'shop-web', 'severity': 'critical'},
+              'elsewhere', now('-1 hours')),
+        alert('Watchdog', 'inactive', {'host': 'alpha-host'}, 'always', now('-1 days'))]}})
+
+# ---------------- alpha's log store: only the error lines (issues collect these) ----------------
+# the two payment lines differ only in numbers: one error signature, counted twice
+shop_errors = [log('-1 minutes', 'app', 'error', 'ERROR payment provider timed out after 3000 ms (order 4711)', 'stderr'),
+               log('-4 minutes', 'app', 'error', 'ERROR payment provider timed out after 2950 ms (order 4702)', 'stderr'),
+               log('-6 minutes', 'db', 'error', 'could not serialize access due to concurrent update', 'stderr')]
+mapping('alpha-logs-errors', 'GET', urlPath='/alpha-logs/select/logsql/query', template=True, priority=3,
+        query={'query': {'contains': 'host:="alpha-host" project:="shop-web" level:in("error")'}},
+        headers={'Content-Type': 'application/stream+json'}, body='\n'.join(shop_errors) + '\n')
+
+# ---------------- a Gitea for the shop repository's issues (token issue-token, user dashboard-bot) ----------------
+import hashlib
+def finding_hash(key):
+    return hashlib.sha256(key.encode()).hexdigest()[:12]
+def marker(key, seen):
+    return '<!-- doco-cd-dashboard:state ' + json.dumps({'v': 1, 'key': key, 'seen': seen, 'at': '2026-12-01T10:00:00Z'},
+                                                        separators=(',', ':')) + ' -->'
+DB_ERROR = finding_hash('error\ndb\ncould not serialize access due to concurrent update')
+def gitea_issue(number, title, state, body, user='dashboard-bot'):
+    return {'number': number, 'title': title, 'state': state, 'body': body,
+            'html_url': 'https://git.example.com/acme/shop/issues/%d' % number, 'user': {'login': user},
+            'created_at': '2026-12-01T10:00:00Z', 'updated_at': '2026-12-02T10:00:00Z'}
+issue_token = {'Authorization': {'equalTo': 'token issue-token'}}
+G = '/gitea/api/v1/repos/acme/shop'
+mapping('gitea-user', 'GET', urlPath='/gitea/api/v1/user', req_headers=issue_token, json_body={'login': 'dashboard-bot', 'id': 7})
+mapping('gitea-user-unauthorized', 'GET', urlPathPattern='/gitea/api/v1/.*', status=401, priority=9,
+        json_body={'message': 'token is required'})
+mapping('gitea-issues', 'GET', urlPath=G + '/issues', req_headers=issue_token,
+        query={'created_by': {'equalTo': 'dashboard-bot'}, 'state': {'equalTo': 'all'}}, json_body=[
+            gitea_issue(12, '[shop-web] 3 error lines on Alpha', 'open',
+                        'Errors.\n\n' + marker('alpha/shop-web/logs', [DB_ERROR])),
+            gitea_issue(9, '[shop-web] LogErrorsSustained', 'closed',
+                        'Alert.\n\n' + marker('alpha/shop-web/alert:LogErrorsSustained', [])),
+            gitea_issue(8, 'Broken marker', 'open', 'x <!-- doco-cd-dashboard:state {not json -->'),
+            gitea_issue(5, 'Written by a person', 'open', 'a person ' + marker('alpha/shop-web/logs', []), user='alice'),
+            gitea_issue(3, '[docs-site] errors', 'open', marker('alpha/docs-site/logs', []))])
+mapping('gitea-labels', 'GET', urlPath=G + '/labels', req_headers=issue_token,
+        json_body=[{'id': 1, 'name': 'incident'}, {'id': 2, 'name': 'bug'}])
+mapping('gitea-create', 'POST', urlPath=G + '/issues', req_headers=issue_token, status=201,
+        json_body=gitea_issue(13, 'created', 'open', 'body'))
+mapping('gitea-edit', 'PATCH', urlPathPattern=G + '/issues/[0-9]+', req_headers=issue_token, status=201,
+        json_body=gitea_issue(12, 'edited', 'open', 'body'))
+mapping('gitea-comment', 'POST', urlPathPattern=G + '/issues/[0-9]+/comments', req_headers=issue_token, status=201,
+        json_body={'id': 100, 'body': 'comment'})
+
 print(n, 'mappings')

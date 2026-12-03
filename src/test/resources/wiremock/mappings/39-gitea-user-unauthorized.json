@@ -1,0 +1,17 @@
+{
+  "name": "gitea-user-unauthorized",
+  "priority": 9,
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/gitea/api/v1/.*"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "message": "token is required"
+    }
+  }
+}

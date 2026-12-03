@@ -22,7 +22,7 @@ export class ConnectionsPage extends LiveElement<Connections> {
       <wa-card>
         <h2>doco-cd instances</h2>
         <div class="scroll"><table>
-          <thead><tr><th>Instance</th><th>State</th><th>Version</th><th class="right">Latency</th><th>Last success</th><th>Metrics</th><th>Details</th></tr></thead>
+          <thead><tr><th>Instance</th><th>State</th><th>Version</th><th class="right">Latency</th><th>Last success</th><th>Metrics</th><th>Alerts</th><th>Details</th></tr></thead>
           <tbody>
             ${d.instances.map(
               (i) => html`<tr>
@@ -35,6 +35,13 @@ export class ConnectionsPage extends LiveElement<Connections> {
                   ? html`<span class="muted">not configured</span>`
                   : html`<dcd-status variant=${i.connection.metricsUp ? 'success' : 'danger'} label=${i.connection.metricsUp ? 'Up' : 'Down'}></dcd-status>
                       ${i.connection.metricsError ? html`<div class="muted small wrap">${i.connection.metricsError}</div>` : nothing}`}</td>
+                <td>${!i.prometheus
+                  ? html`<span class="muted">not configured</span>`
+                  : html`${i.prometheus.up == null
+                        ? html`<dcd-status variant="neutral" label="Not checked"></dcd-status>`
+                        : html`<dcd-status variant=${i.prometheus.up ? 'success' : 'danger'} label=${i.prometheus.up ? 'Up' : 'Down'}></dcd-status>`}
+                      <div class="muted small wrap">${i.prometheus.url}</div>
+                      ${i.prometheus.error ? html`<div class="muted small wrap">${i.prometheus.error}</div>` : nothing}`}</td>
                 <td class="small wrap">${i.connection.state !== 'UP' ? i.connection.message : html`<span class="muted">healthy</span>`}</td>
               </tr>`,
             )}

@@ -13,6 +13,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.git.GitRepoProbe;
 import io.github.stefanrichterhuber.dococd.dashboard.git.RepoStatus;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.Connection;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.SnapshotStore;
+import io.github.stefanrichterhuber.dococd.dashboard.prometheus.AlertsMonitor;
 
 /**
  * Builds the health responses for doco-cd instances and Git repositories from the last background check. Never
@@ -24,9 +25,11 @@ public class DependencyHealth {
     private final Registry registry;
     private final SnapshotStore snapshots;
     private final GitRepoProbe git;
+    private final AlertsMonitor alerts;
 
     @Inject
-    public DependencyHealth(Registry registry, SnapshotStore snapshots, GitRepoProbe git) {
+    public DependencyHealth(Registry registry, SnapshotStore snapshots, GitRepoProbe git, AlertsMonitor alerts) {
+        this.alerts = alerts;
         this.registry = registry;
         this.snapshots = snapshots;
         this.git = git;
@@ -57,6 +60,12 @@ public class DependencyHealth {
                 b.withData(def.id() + ".metrics", "DOWN: " + c.metricsError());
             } else if (Boolean.TRUE.equals(c.metricsUp())) {
                 b.withData(def.id() + ".metrics", "UP");
+            }
+            if (def.prometheus().isPresent()) {
+                // like the metrics: alerts are an addition, a Prometheus that is down leaves the instance UP
+                var a = alerts.get(def.id());
+                b.withData(def.id() + ".prometheus", a.checkedAt() == null ? "UNKNOWN (not checked)"
+                        : a.error() == null ? "UP" : "DOWN: " + a.error());
             }
             up &= c.state() != Connection.State.DOWN;
         }

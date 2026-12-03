@@ -1,0 +1,23 @@
+{
+  "name": "alpha-logs-errors",
+  "priority": 3,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-logs/select/logsql/query",
+    "queryParameters": {
+      "query": {
+        "contains": "host:=\"alpha-host\" project:=\"shop-web\" level:in(\"error\")"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/stream+json"
+    },
+    "body": "{\"_time\": \"{{now offset='-1 minutes'}}\", \"_stream\": \"{host=\\\"alpha-host\\\",project=\\\"shop-web\\\",service=\\\"app\\\"}\", \"_msg\": \"ERROR payment provider timed out after 3000 ms (order 4711)\", \"host\": \"alpha-host\", \"project\": \"shop-web\", \"service\": \"app\", \"container\": \"shop-web-app-1\", \"stream\": \"stderr\", \"level\": \"error\"}\n{\"_time\": \"{{now offset='-4 minutes'}}\", \"_stream\": \"{host=\\\"alpha-host\\\",project=\\\"shop-web\\\",service=\\\"app\\\"}\", \"_msg\": \"ERROR payment provider timed out after 2950 ms (order 4702)\", \"host\": \"alpha-host\", \"project\": \"shop-web\", \"service\": \"app\", \"container\": \"shop-web-app-1\", \"stream\": \"stderr\", \"level\": \"error\"}\n{\"_time\": \"{{now offset='-6 minutes'}}\", \"_stream\": \"{host=\\\"alpha-host\\\",project=\\\"shop-web\\\",service=\\\"db\\\"}\", \"_msg\": \"could not serialize access due to concurrent update\", \"host\": \"alpha-host\", \"project\": \"shop-web\", \"service\": \"db\", \"container\": \"shop-web-db-1\", \"stream\": \"stderr\", \"level\": \"error\"}\n",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

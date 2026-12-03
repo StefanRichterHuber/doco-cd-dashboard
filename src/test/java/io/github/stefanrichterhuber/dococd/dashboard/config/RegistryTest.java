@@ -126,6 +126,79 @@ public class RegistryTest {
     }
 
     @Test
+    void aPrometheusConnectionIsOptionalAndValidated() {
+        assertTrue(registry(valid()).instance("a").orElseThrow().prometheus().isEmpty());
+        Map<String, String> p = valid();
+        p.put("dashboard.instances.a.prometheus.url", "http://homeautomata:9090/");
+        p.put("dashboard.instances.a.prometheus.labels.host", "fileserver");
+        var prometheus = registry(p).instance("a").orElseThrow().prometheus().orElseThrow();
+        assertEquals("http://homeautomata:9090", prometheus.url().toString());
+        assertEquals(Map.of("host", "fileserver"), prometheus.labels());
+
+        p.put("dashboard.instances.a.prometheus.url", "homeautomata:9090");
+        p.put("dashboard.instances.a.prometheus.labels.\"1host\"", "x");
+        String m = assertThrows(ConfigurationException.class, () -> registry(p)).getMessage();
+        assertTrue(m.contains("dashboard.instances.a.prometheus.url must be an absolute http(s) URL"), m);
+        assertTrue(m.contains("dashboard.instances.a.prometheus.labels: '1host' is not a valid label name"), m);
+    }
+
+    @Test
+    void thePrometheusLabelsOfTheEnvironmentInstanceAreAList() {
+        Map<String, String> p = new HashMap<>();
+        p.put("dashboard.auth.mode", "none");
+        p.put("dashboard.doco-cd.url", "http://192.168.1.10:8090/");
+        p.put("dashboard.doco-cd.api-key", "key");
+        p.put("dashboard.doco-cd.prometheus-url", "http://prometheus:9090");
+        p.put("dashboard.doco-cd.prometheus-labels", " host = fileserver, env=prod ,");
+        var prometheus = registry(p).instance(Registry.ENV_INSTANCE).orElseThrow().prometheus().orElseThrow();
+        assertEquals(Map.of("host", "fileserver", "env", "prod"), prometheus.labels());
+
+        p.put("dashboard.doco-cd.prometheus-labels", "fileserver");
+        String m = assertThrows(ConfigurationException.class, () -> registry(p)).getMessage();
+        assertTrue(m.contains("DOCO_CD_PROMETHEUS_LABELS must be name=value pairs separated by commas: fileserver"), m);
+    }
+
+    @Test
+    void issueSettingsAreDerivedFromTheCloneUrl() {
+        assertTrue(registry(valid()).repository("app").orElseThrow().issues().isEmpty());
+        Map<String, String> p = valid();
+        p.put("dashboard.repositories.app.issues.token", "write");
+        p.put("dashboard.repositories.gl.url", "git@gitlab.com:group/sub/app.git");
+        p.put("dashboard.repositories.gl.issues.token", "write");
+        p.put("dashboard.repositories.gt.url", "https://git.example.com/acme/app.git");
+        p.put("dashboard.repositories.gt.issues.type", "gitea");
+        p.put("dashboard.repositories.gt.issues.token", "write");
+        p.put("dashboard.repositories.gt.issues.by-type.alert", "bot-fix");
+        Registry r = registry(p);
+        var github = r.repository("app").orElseThrow().issues().orElseThrow();
+        assertEquals(DashboardConfig.IssueHost.GITHUB, github.host());
+        assertEquals("https://api.github.com", github.apiUrl().toString());
+        assertEquals("acme/app", github.path());
+        assertFalse(github.toString().contains("write"), "the token stays out of logs");
+        var gitlab = r.repository("gl").orElseThrow().issues().orElseThrow();
+        assertEquals("https://gitlab.com/api/v4", gitlab.apiUrl().toString());
+        assertEquals("group/sub/app", gitlab.path());
+        var gitea = r.repository("gt").orElseThrow().issues().orElseThrow();
+        assertEquals("https://git.example.com/api/v1", gitea.apiUrl().toString());
+        assertEquals(Map.of("alert", "bot-fix"), gitea.byType());
+        assertEquals("gt", r.repositoryNamed("https://git.example.com/acme/app").orElseThrow().id());
+    }
+
+    @Test
+    void issueSettingsAreValidated() {
+        Map<String, String> p = valid();
+        p.put("dashboard.repositories.gt.url", "http://git.local/acme/app.git");
+        p.put("dashboard.repositories.gt.issues.api-url", "http://git.local/api/v1");
+        p.put("dashboard.repositories.gt.issues.path", "acme");
+        p.put("dashboard.repositories.gt.issues.token-file", "/nonexistent");
+        String m = assertThrows(ConfigurationException.class, () -> registry(p)).getMessage();
+        assertTrue(m.contains("dashboard.repositories.gt.issues.type is required for git.local"), m);
+        assertTrue(m.contains("dashboard.repositories.gt.issues.path must be owner/name: 'acme'"), m);
+        assertTrue(m.contains("dashboard.repositories.gt.issues.token-file is not readable"), m);
+        assertTrue(m.contains("dashboard.repositories.gt.issues: refusing to send the issue token over plain HTTP"), m);
+    }
+
+    @Test
     void thePublishedHostDefaultsToTheInstanceHost() {
         assertEquals("cd.example.com", registry(valid()).instance("a").orElseThrow().publishedHost().orElseThrow());
 

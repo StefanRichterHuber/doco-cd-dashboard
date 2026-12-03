@@ -34,6 +34,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.doco.model.ScheduledJob;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.StackService;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.SyncWindowReport;
 import io.github.stefanrichterhuber.dococd.dashboard.metrics.MetricsScraper;
+import io.github.stefanrichterhuber.dococd.dashboard.prometheus.AlertsMonitor;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.Connection.State;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.ProjectRow.ContainerRow;
 import io.quarkus.scheduler.Scheduled;
@@ -64,11 +65,13 @@ public class InstanceMonitor {
     private final SnapshotStore store;
     private final MetricsScraper metrics;
     private final Annotations annotations;
+    private final AlertsMonitor alerts;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     @Inject
     public InstanceMonitor(Registry registry, DocoCdClients clients, SnapshotStore store, MetricsScraper metrics,
-            Annotations annotations) {
+            Annotations annotations, AlertsMonitor alerts) {
+        this.alerts = alerts;
         this.registry = registry;
         this.clients = clients;
         this.store = store;
@@ -142,6 +145,7 @@ public class InstanceMonitor {
         long latency = Duration.ofNanos(System.nanoTime() - start).toMillis();
 
         Optional<String> metricsError = def.metricsUrl().isPresent() ? metrics.scrape(def) : Optional.empty();
+        alerts.refresh(def);
         String version = metrics.store().version(def.id()).orElse(previous.connection().version());
 
         if (healthError != null && previous.fetchedAt() == null) {

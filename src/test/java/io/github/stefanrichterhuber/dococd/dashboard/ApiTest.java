@@ -306,9 +306,24 @@ class ApiTest {
     }
 
     @Test
+    void theAlertmanagerHookIsOffByDefault() {
+        given().header("Authorization", "Bearer x").contentType("application/json").body("{}")
+                .post("/hooks/alertmanager").then().statusCode(404);
+    }
+
+    @Test
     @TestSecurity(user = "dev", roles = "acme-dev")
     void connectionsAreForAdmins() {
         given().get("/api/t/acme/connections").then().statusCode(403);
+    }
+
+    @Test
+    @TestSecurity(user = "admin", roles = "acme-admin")
+    void connectionsShowThePrometheusConnection() {
+        given().get("/api/t/acme/connections").then().statusCode(200)
+                .body("instances.find { it.id == 'alpha' }.prometheus.up", is(true))
+                .body("instances.find { it.id == 'alpha' }.prometheus.url", org.hamcrest.Matchers.endsWith("/alpha-prometheus"))
+                .body("instances.find { it.id == 'beta' }.prometheus", org.hamcrest.Matchers.nullValue());
     }
 
     @Test
@@ -350,6 +365,70 @@ class ApiTest {
                         "host:=\"alpha-host\" project:=\"shop-web\" service:=\"app\" level:in(\"error\", \"info\") i(\"say \\\"hi\\\"\")"));
         wiremock.verifyThat(1, getRequestedFor(urlPathEqualTo("/alpha-logs/select/logsql/query"))
                 .withQueryParam("query", containing("| sort by (_time desc) | limit 501")));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void theHistogramCountsLinesPerLevelAndMarksDeploys() {
+        given().queryParam("range", "1h").queryParam("service", "app")
+                .get("/api/t/acme/i/alpha/projects/shop-web/logs/histogram").then().statusCode(200)
+                .body("error", nullValue())
+                .body("step", is("PT2M"))
+                .body("columns.size()", org.hamcrest.Matchers.greaterThanOrEqualTo(30))
+                .body("levels.error.sum()", is(5))
+                .body("levels.info.sum()", is(42)) // the bucket of 3 hours ago lies outside the hour
+                .body("levels.unknown.sum()", is(2))
+                .body("deploys", hasSize(1))
+                .body("deploys[0].status", is("succeeded"))
+                .body("deploys[0].trigger", is("webhook"))
+                .body("deploys[0].revision", is(SHOP_SHA))
+                .body("deploys[0].source", is("run"))
+                .body("query", is("host:=\"alpha-host\" project:=\"shop-web\" service:=\"app\""));
+        wiremock.verifyThat(1, getRequestedFor(urlPathEqualTo("/alpha-logs/select/logsql/hits"))
+                .withQueryParam("field", equalTo("level")).withQueryParam("step", equalTo("120s")));
+        // six hours: the failed deploy of 5 hours ago as well, oldest first
+        given().queryParam("range", "6h").get("/api/t/acme/i/alpha/projects/shop-web/logs/histogram").then()
+                .statusCode(200)
+                .body("deploys.status", org.hamcrest.Matchers.contains("failed", "succeeded"));
+        given().queryParam("range", "2y").get("/api/t/acme/i/alpha/projects/shop-web/logs/histogram").then()
+                .statusCode(400);
+        given().get("/api/t/acme/i/alpha/projects/nope/logs/histogram").then().statusCode(404);
+    }
+
+    @Test
+    @TestSecurity(user = "ops", roles = "shop-ops")
+    void restrictedTenantsGetNoHistogramOfOtherProjects() {
+        given().get("/api/t/shop-team/i/alpha/projects/docs-site/logs/histogram").then().statusCode(404);
+        wiremock.verifyThat(0, getRequestedFor(urlPathEqualTo("/alpha-logs/select/logsql/hits")));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void alertsShowOnTheirProjectAndHostAlertsOnTheInstance() {
+        given().get("/api/t/acme/i/alpha").then().statusCode(200)
+                .body("alerts.configured", is(true))
+                // no project, or one doco-cd does not run (any more): the host's
+                .body("alerts.host.name", org.hamcrest.Matchers.contains("DiskAlmostFull", "LogErrorsSustained"))
+                .body("alerts.host[1].project", is("old-thing"))
+                .body("alerts.projects.keySet()", org.hamcrest.Matchers.containsInAnyOrder("docs-site", "shop-web"))
+                .body("alerts.projects.shop-web.name", org.hamcrest.Matchers.contains("LogErrorsSustained", "LogCrash"))
+                .body("alerts.projects.docs-site.name", org.hamcrest.Matchers.contains("DocsDown"));
+        given().get("/api/t/acme/i/alpha/projects/shop-web").then().statusCode(200)
+                .body("alerts.configured", is(true))
+                .body("alerts.alerts.state", org.hamcrest.Matchers.contains("firing", "pending"))
+                .body("alerts.alerts[1].service", is("app"))
+                .body("alerts.alerts[1].summary", is("app panicked"))
+                .body("alerts.alerts[0].labels.host", is("alpha-host"));
+        given().get("/api/t/acme/i/beta").then().statusCode(200)
+                .body("alerts.configured", is(false));
+    }
+
+    @Test
+    @TestSecurity(user = "ops", roles = "shop-ops")
+    void restrictedTenantsSeeOnlyAlertsOfTheirProjects() {
+        given().get("/api/t/shop-team/i/alpha").then().statusCode(200)
+                .body("alerts.host", org.hamcrest.Matchers.empty())
+                .body("alerts.projects.keySet()", org.hamcrest.Matchers.contains("shop-web"));
     }
 
     @Test

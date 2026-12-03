@@ -62,11 +62,18 @@ dashboard:
 
 ## The Logs card
 
+- Above the lines, a chart shows how many lines of each level arrived over the chosen time range. Dashed markers show
+  the project's deploys: doco-cd's runs that deployed it, and the deployment time on its containers. A click on a
+  column shows the lines up to that time; **Back to now** returns. In live mode, the chart follows along once a
+  minute.
 - Shows up to 500 lines of the chosen time range (15 minutes to 14 days; the newest lines when there are more),
   filtered by service, level and text.
 - Shows its LogsQL query, to continue in the VictoriaLogs web UI.
 - **Live** appends new lines as VictoriaLogs receives them, a few seconds late. At most 2000 lines stay in the
   browser.
+
+Operators of a project whose repository has issues configured can open an issue about the error lines of the window
+shown (**Create issue…**); see [Issues and reactions](reactions.md).
 
 The query is built by the dashboard from the user's filters, never taken as raw LogsQL from the browser, and is
 always limited to one project the user's tenant can see.

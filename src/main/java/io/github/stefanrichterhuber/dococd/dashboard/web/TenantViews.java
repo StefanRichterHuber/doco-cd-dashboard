@@ -40,10 +40,13 @@ import io.github.stefanrichterhuber.dococd.dashboard.monitor.InstanceSnapshot;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.ProjectRow;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.Section;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.SnapshotStore;
+import io.github.stefanrichterhuber.dococd.dashboard.prometheus.AlertsMonitor;
+import io.github.stefanrichterhuber.dococd.dashboard.prometheus.PrometheusClient.Alert;
 import io.github.stefanrichterhuber.dococd.dashboard.security.Role;
 import io.github.stefanrichterhuber.dococd.dashboard.security.TenantAccess;
 import io.github.stefanrichterhuber.dococd.dashboard.security.TenantAccess.Access;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Can;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.AlertSource;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.ConnectionRow;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Connections;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.DeployTarget;
@@ -52,7 +55,11 @@ import io.github.stefanrichterhuber.dococd.dashboard.web.Views.InstanceSummary;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.InstanceView;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.JobRow;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Kpis;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Deploy;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.LogHistogram;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.LogPage;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.InstanceAlerts;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.ProjectAlerts;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Me;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Metrics;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Overview;
@@ -84,10 +91,13 @@ public class TenantViews {
     private final DocoCdClients clients;
     private final InstanceMonitor monitor;
     private final LogsClient logs;
+    private final AlertsMonitor alerts;
 
     @Inject
     public TenantViews(Registry registry, TenantAccess access, SnapshotStore snapshots, GitRepoProbe git,
-            MetricsStore metrics, DocoCdClients clients, InstanceMonitor monitor, LogsClient logs) {
+            MetricsStore metrics, DocoCdClients clients, InstanceMonitor monitor, LogsClient logs,
+            AlertsMonitor alerts) {
+        this.alerts = alerts;
         this.registry = registry;
         this.access = access;
         this.snapshots = snapshots;
@@ -132,7 +142,7 @@ public class TenantViews {
                 .filter(x -> t.coversRepository(x.labels().get(InstanceMonitor.LABEL_REPOSITORY))).toList();
     }
 
-    static List<ScheduledJob> jobs(TenantDef t, InstanceSnapshot s) {
+    public static List<ScheduledJob> jobs(TenantDef t, InstanceSnapshot s) {
         return nonNull(s.jobs().data()).stream().filter(j -> t.coversRepository(j.repository())).toList();
     }
 
@@ -253,7 +263,26 @@ public class TenantViews {
         return new InstanceView(ref(a), can(a), summary(t, def), narrowed(s.projects(), s.projects().data() == null ? null : projects(t, s)),
                 narrowed(s.stacks(), s.stacks().data() == null ? null : stacks(t, s)),
                 narrowed(s.jobs(), s.jobs().data() == null ? null : jobs(t, s)),
-                narrowed(s.syncWindows(), windows(t, s)), narrowed(s.runs(), s.runs().data() == null ? null : runs(t, s)));
+                narrowed(s.syncWindows(), windows(t, s)), narrowed(s.runs(), s.runs().data() == null ? null : runs(t, s)),
+                alerts(t, def, s));
+    }
+
+    /** The instance's alerts the tenant may see; see {@link InstanceAlerts}. */
+    InstanceAlerts alerts(TenantDef t, InstanceDef def, InstanceSnapshot s) {
+        if (def.prometheus().isEmpty()) {
+            return InstanceAlerts.NONE;
+        }
+        var state = alerts.get(def.id());
+        Set<String> known = nonNull(s.projects().data()).stream().map(ProjectRow::name)
+                .collect(java.util.stream.Collectors.toSet());
+        Set<String> visible = projects(t, s).stream().map(ProjectRow::name)
+                .collect(java.util.stream.Collectors.toSet());
+        List<Alert> host = t.restricted() ? List.of()
+                : state.alerts().stream().filter(x -> x.project() == null || !known.contains(x.project())).toList();
+        Map<String, List<Alert>> projects = new java.util.TreeMap<>();
+        state.alerts().stream().filter(x -> x.project() != null && visible.contains(x.project()))
+                .forEach(x -> projects.computeIfAbsent(x.project(), k -> new ArrayList<>()).add(x));
+        return new InstanceAlerts(true, state.error(), host, projects);
     }
 
     /** A project, fetched live from doco-cd; falls back to the snapshot when that fails. 404 when not visible. */
@@ -287,14 +316,17 @@ public class TenantViews {
                         .filter(r -> r.repository() != null
                                 && RepoUrls.normalize(r.repository()).equals(RepoUrls.normalize(repo)))
                         .map(r -> new RunRow(instanceId, def.name(), r)).limit(20).toList();
+        InstanceAlerts all = alerts(t, def, s);
         return new ProjectView(ref(a), can(a), new InstanceRef(def.id(), def.name()), row, live, error, runs,
-                logsAvailable(def, ctx));
+                logsAvailable(def, ctx),
+                new ProjectAlerts(all.configured(), all.error(), all.projects().getOrDefault(name, List.of())),
+                registry.repositoryNamed(row.repository()).flatMap(RepoDef::issues).isPresent());
     }
 
     // ---- logs of a project (VictoriaLogs) ----
 
     /** Time ranges of the log view. */
-    private static final Map<String, Duration> LOG_RANGES = Map.of("15m", Duration.ofMinutes(15), "1h",
+    static final Map<String, Duration> LOG_RANGES = Map.of("15m", Duration.ofMinutes(15), "1h",
             Duration.ofHours(1), "6h", Duration.ofHours(6), "24h", Duration.ofHours(24), "7d", Duration.ofDays(7),
             "14d", Duration.ofDays(14));
     private static final int LOG_LIMIT_MAX = 2000;
@@ -345,6 +377,79 @@ public class TenantViews {
         var result = logs.query(scope.instance(), scope.filter(), from, to, n);
         return new LogPage(LogsClient.windowQuery(scope.filter(), from, to, n), from.toString(), to.toString(),
                 result.lines(), result.truncated(), result.error());
+    }
+
+    /** Bucket size of the histogram per range: about 30 columns each. */
+    private static final Map<String, Duration> HISTOGRAM_STEPS = Map.of("15m", Duration.ofSeconds(30), "1h",
+            Duration.ofMinutes(2), "6h", Duration.ofMinutes(10), "24h", Duration.ofHours(1), "7d", Duration.ofHours(6),
+            "14d", Duration.ofHours(12));
+
+    /** Lines per level of the time window range (default 1h) ending now, with the project's deploys in it. */
+    public LogHistogram logHistogram(Access a, LogScope scope, String range) {
+        String r = range == null || range.isBlank() ? "1h" : range;
+        Duration d = LOG_RANGES.get(r);
+        if (d == null) {
+            throw new BadRequestException("Unknown range " + range + "; one of " + LOG_RANGES.keySet());
+        }
+        Duration step = HISTOGRAM_STEPS.get(r);
+        Instant to = Instant.now();
+        Instant from = to.minus(d);
+        var counts = logs.hits(scope.instance(), scope.filter(), from, to, step);
+        Instant start = counts.buckets().isEmpty() ? from : counts.buckets().getFirst();
+        List<Deploy> deploys = deploys(a.tenant(), scope.instance().id(), scope.filter().project(), start, to);
+        return new LogHistogram(start.toString(), to.toString(), step.toString(),
+                counts.buckets().stream().map(Instant::toString).toList(), counts.levels(), deploys,
+                LogsClient.logsql(scope.filter()), counts.error());
+    }
+
+    /** Run triggers that do not deploy: scheduled job runs and Git mirror compaction. */
+    static final Set<String> NOT_DEPLOYS = Set.of("scheduled_job", "mirror_compaction");
+
+    /**
+     * Deploys of a project between from and to, oldest first: doco-cd's runs that deployed it (doco-cd keeps them in
+     * memory only), and the deployment timestamp of its containers when no run covers it.
+     */
+    List<Deploy> deploys(TenantDef t, String instanceId, String project, Instant from, Instant to) {
+        InstanceSnapshot s = snapshots.get(instanceId);
+        ProjectRow row = projects(t, s).stream().filter(p -> p.name().equals(project)).findFirst().orElse(null);
+        if (row == null) {
+            return List.of();
+        }
+        List<Deploy> result = new ArrayList<>();
+        String repo = row.repository();
+        if (repo != null) {
+            for (Run run : runs(t, s)) {
+                if (NOT_DEPLOYS.contains(run.trigger()) || run.repository() == null || !RepoUrls.normalize(run.repository()).equals(RepoUrls.normalize(repo))
+                        || run.deployments() != null && !run.deployments().isEmpty()
+                                && run.deployments().stream().noneMatch(x -> project.equals(x.stack()))) {
+                    continue;
+                }
+                OffsetDateTime at = run.startedAt() != null ? run.startedAt() : run.createdAt();
+                if (at != null && !at.toInstant().isBefore(from) && at.toInstant().isBefore(to)) {
+                    result.add(new Deploy(at.toInstant().toString(), run.status(), run.revision(), run.trigger(),
+                            "run"));
+                }
+            }
+        }
+        Instant labelled = parseInstant(row.deployedAt());
+        if (labelled != null && !labelled.isBefore(from) && labelled.isBefore(to)
+                && result.stream().noneMatch(x -> Duration.between(Instant.parse(x.at()), labelled).abs()
+                        .compareTo(Duration.ofMinutes(5)) <= 0)) {
+            result.add(new Deploy(labelled.toString(), "succeeded", row.revision(), null, "label"));
+        }
+        result.sort(Comparator.comparing(Deploy::at));
+        return result;
+    }
+
+    private static Instant parseInstant(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        try {
+            return OffsetDateTime.parse(value).toInstant();
+        } catch (java.time.format.DateTimeParseException e) {
+            return null;
+        }
     }
 
     /** A Swarm stack, fetched live; 404 when not visible. */
@@ -419,7 +524,12 @@ public class TenantViews {
         TenantDef t = a.tenant();
         List<ConnectionRow> instances = t.instances().stream().map(id -> {
             InstanceDef def = registry.instance(id).orElseThrow();
-            return new ConnectionRow(id, def.name(), def.url().toString(), snapshots.get(id).connection());
+            return new ConnectionRow(id, def.name(), def.url().toString(), snapshots.get(id).connection(),
+                    def.prometheus().map(p -> {
+                        var state = alerts.get(id);
+                        return new AlertSource(p.url().toString(), state.checkedAt() == null ? null : state.error() == null,
+                                state.error(), state.checkedAt() == null ? null : state.checkedAt().toString());
+                    }).orElse(null));
         }).toList();
         List<RepoView> repos = registry.repositoriesOf(t).stream().map(r -> repoView(t, r)).toList();
         return new Connections(ref(a), can(a), instances, repos);

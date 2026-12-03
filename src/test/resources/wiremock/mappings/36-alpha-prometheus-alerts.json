@@ -1,0 +1,18 @@
+{
+  "name": "alpha-prometheus-alerts",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-prometheus/api/v1/alerts"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\": \"success\", \"data\": {\"alerts\": [{\"labels\": {\"alertname\": \"LogErrorsSustained\", \"host\": \"alpha-host\", \"project\": \"shop-web\", \"severity\": \"warning\"}, \"annotations\": {\"summary\": \"shop-web logs errors\", \"description\": \"\"}, \"state\": \"firing\", \"activeAt\": \"{{now offset='-20 minutes'}}\", \"value\": \"1.5e+01\"}, {\"labels\": {\"alertname\": \"LogCrash\", \"host\": \"alpha-host\", \"project\": \"shop-web\", \"service\": \"app\", \"severity\": \"critical\"}, \"annotations\": {\"summary\": \"app panicked\", \"description\": \"\"}, \"state\": \"pending\", \"activeAt\": \"{{now offset='-2 minutes'}}\", \"value\": \"1.5e+01\"}, {\"labels\": {\"alertname\": \"DocsDown\", \"host\": \"alpha-host\", \"project\": \"docs-site\", \"severity\": \"warning\"}, \"annotations\": {\"summary\": \"docs-site is down\", \"description\": \"\"}, \"state\": \"firing\", \"activeAt\": \"{{now offset='-1 hours'}}\", \"value\": \"1.5e+01\"}, {\"labels\": {\"alertname\": \"DiskAlmostFull\", \"host\": \"alpha-host\", \"severity\": \"critical\", \"mountpoint\": \"/data\"}, \"annotations\": {\"summary\": \"Disk /data is 93% full\", \"description\": \"\"}, \"state\": \"firing\", \"activeAt\": \"{{now offset='-3 hours'}}\", \"value\": \"1.5e+01\"}, {\"labels\": {\"alertname\": \"LogErrorsSustained\", \"host\": \"alpha-host\", \"project\": \"old-thing\", \"severity\": \"warning\"}, \"annotations\": {\"summary\": \"old-thing logs errors\", \"description\": \"\"}, \"state\": \"firing\", \"activeAt\": \"{{now offset='-5 hours'}}\", \"value\": \"1.5e+01\"}, {\"labels\": {\"alertname\": \"LogCrash\", \"host\": \"other-host\", \"project\": \"shop-web\", \"severity\": \"critical\"}, \"annotations\": {\"summary\": \"elsewhere\", \"description\": \"\"}, \"state\": \"firing\", \"activeAt\": \"{{now offset='-1 hours'}}\", \"value\": \"1.5e+01\"}, {\"labels\": {\"alertname\": \"Watchdog\", \"host\": \"alpha-host\"}, \"annotations\": {\"summary\": \"always\", \"description\": \"\"}, \"state\": \"inactive\", \"activeAt\": \"{{now offset='-1 days'}}\", \"value\": \"1.5e+01\"}]}}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

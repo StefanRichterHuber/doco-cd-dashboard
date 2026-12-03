@@ -31,7 +31,8 @@ so polling them is cheap.
 
 - **doco-cd instances**: DOWN when the instance is unreachable, a TLS error occurs, or the key is rejected. DEGRADED
   (reported as UP, with the reason) when the key lacks permissions. The data includes latency, version and the
-  metrics endpoint.
+  metrics endpoint and, if configured, the Prometheus connection for alerts (`<instance>.prometheus`; it does not
+  change the instance's state).
 - **Git repositories** (HTTPS): DOWN when the server is unreachable, rejects or requires the token, or the reference
   does not exist. Otherwise UP, with the commit the reference points to. SSH URLs are reported as UP with
   `checked: false`.
@@ -41,7 +42,9 @@ for the instances and repositories of their tenant.
 
 ## Audit log
 
-Every action is logged by the logger `audit`, with user, tenant, instance, action, target and result. Route it with
+Every action is logged by the logger `audit`, with user, tenant, instance, action, target and result. Issues are
+logged as `issue.create`, `issue.comment` or `issue.reopen` with the repository and number as target. Reactions to
+alerts run as user `alertmanager` and add `reason="alert <name>"`. Route it with
 `quarkus.log.category."audit".handlers` if you keep audit logs separately.
 
 ## Security notes
@@ -55,3 +58,6 @@ Every action is logged by the logger `audit`, with user, tenant, instance, actio
   anonymous role. Use it only on networks you trust, with a limited API key.
 - Label values whose names look like secrets are masked (`masked-labels`) before they reach the browser.
 - The Logs card never passes the user's input to VictoriaLogs as a query; see [Logs](logs.md).
+- `/hooks/alertmanager` is outside the login. It answers 404 unless `reactions.enabled` is set, and needs its own
+  bearer token. Keep the token secret and the endpoint on a network Alertmanager reaches; see
+  [Issues and reactions](reactions.md#guardrails).

@@ -7,13 +7,16 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodySubscribers;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -132,6 +135,94 @@ public class LogsClient {
         } catch (Exception e) {
             return Result.failed("VictoriaLogs not reachable: " + DocoCdClients.rootMessage(e));
         }
+    }
+
+    /**
+     * Number of lines per level and time bucket. buckets: the start of each bucket, oldest first; levels: one count
+     * per bucket for each level that occurs (lines without a known level count as unknown).
+     */
+    public record LevelCounts(List<Instant> buckets, Map<String, long[]> levels, String error) {
+
+        static LevelCounts failed(List<Instant> buckets, String error) {
+            return new LevelCounts(buckets, Map.of(), error);
+        }
+    }
+
+    /** The bucket starts from start (aligned to the step, as VictoriaLogs aligns them) up to end. */
+    public static List<Instant> buckets(Instant start, Instant end, Duration step) {
+        long s = step.toMillis();
+        long first = Math.floorDiv(start.toEpochMilli(), s) * s;
+        List<Instant> result = new ArrayList<>();
+        for (long t = first; t < end.toEpochMilli(); t += s) {
+            result.add(Instant.ofEpochMilli(t));
+        }
+        return result;
+    }
+
+    /** The /select/logsql/hits request: the filter (no time range, no pipes), grouped by level. */
+    public static URI hitsUri(LogsDef logs, LogFilter f, Instant start, Instant end, Duration step) {
+        return URI.create(logs.url() + "/select/logsql/hits?query=" + enc(logsql(f)) + "&start=" + enc(start.toString())
+                + "&end=" + enc(end.toString()) + "&step=" + step.toSeconds() + "s&field=level&fields_limit=10");
+    }
+
+    /** Lines per level in buckets of step between start and end (oldest bucket first). */
+    public LevelCounts hits(InstanceDef def, LogFilter f, Instant start, Instant end, Duration step) {
+        List<Instant> buckets = buckets(start, end, step);
+        LogsDef logs = def.logs().orElseThrow();
+        try {
+            HttpRequest request = HttpRequest.newBuilder(hitsUri(logs, f, buckets.getFirst(), end, step))
+                    .timeout(def.timeout()).GET().build();
+            HttpResponse<String> response = client(def).send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                return LevelCounts.failed(buckets,
+                        "VictoriaLogs answered " + response.statusCode() + ": " + abbreviate(response.body()));
+            }
+            return new LevelCounts(buckets, counts(json.readTree(response.body()), buckets, step), null);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return LevelCounts.failed(buckets, "interrupted");
+        } catch (Exception e) {
+            return LevelCounts.failed(buckets, "VictoriaLogs not reachable: " + DocoCdClients.rootMessage(e));
+        }
+    }
+
+    /**
+     * Counts per level from a hits answer. VictoriaLogs leaves out buckets without lines; answers outside the buckets
+     * are dropped.
+     */
+    static Map<String, long[]> counts(JsonNode answer, List<Instant> buckets, Duration step) {
+        Map<String, long[]> result = new TreeMap<>();
+        if (buckets.isEmpty()) {
+            return result;
+        }
+        long first = buckets.getFirst().toEpochMilli();
+        long s = step.toMillis();
+        for (JsonNode group : answer.path("hits")) {
+            String level = group.path("fields").path("level").asString("");
+            if (!LEVELS.contains(level)) {
+                level = "unknown";
+            }
+            long[] counts = result.computeIfAbsent(level, k -> new long[buckets.size()]);
+            JsonNode times = group.path("timestamps");
+            JsonNode values = group.path("values");
+            for (int i = 0; i < times.size() && i < values.size(); i++) {
+                Instant t;
+                try {
+                    t = OffsetDateTime.parse(times.get(i).asString()).toInstant();
+                } catch (java.time.format.DateTimeParseException e) {
+                    continue;
+                }
+                long index = Math.floorDiv(t.toEpochMilli() - first, s);
+                if (index >= 0 && index < buckets.size()) {
+                    counts[(int) index] += values.get(i).asLong();
+                }
+            }
+        }
+        return result;
+    }
+
+    private static String enc(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 
     /**

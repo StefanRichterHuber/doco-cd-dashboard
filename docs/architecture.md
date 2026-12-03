@@ -9,7 +9,10 @@ How the dashboard works inside, and where to extend it. For building and running
  browser ──HTTPS──▶ dashboard ──REST API (API key)──▶ doco-cd instances
     ▲                 │   │ ──Prometheus──────────────▶ doco-cd metrics endpoint
     └──server-sent────┘   │ ──Git smart HTTP──────────▶ Git repositories
-       events             └──LogsQL───────────────────▶ VictoriaLogs (optional)
+       events             │ ──LogsQL───────────────────▶ VictoriaLogs (optional)
+                          │ ──/api/v1/alerts───────────▶ Prometheus API (optional)
+                          │ ──issues API (issue token)─▶ Gitea, GitHub, GitLab (optional)
+ Alertmanager ──webhook──▶┘ /hooks/alertmanager (optional)
 ```
 
 The dashboard is a [Quarkus](https://quarkus.io) application with a Lit frontend. It has no database: its
@@ -23,6 +26,8 @@ configuration is one YAML file, and everything else is either asked from doco-cd
   section does not hide the others.
 - **Metrics** are scraped from doco-cd's Prometheus endpoint into an in-memory store for the charts
   (`metrics-retention`).
+- **Alerts.** With a Prometheus connection, `AlertsMonitor` asks for the host's alerts on every refresh and tells
+  browsers only when they changed. `TenantViews` assigns them to projects by their `project` label.
 - **Git repositories** are probed with Git's smart HTTP protocol (reading the refs, no clone) for the health checks
   and the drift display.
 - **Live updates.** When a snapshot differs from the previous one, `LiveEvents` sends a small event ("instance
@@ -44,6 +49,18 @@ exist, and with `tenants.<id>.repositories` only projects deployed from those re
 3. It calls doco-cd with the instance's API key, so doco-cd's own permissions apply as a second limit.
 4. It writes an audit line (logger `audit`) and asks the instance for fresh state.
 
+## Issues and reactions
+
+- `IssueService` builds what an issue says (`IssueModel`: copies of the project's data, the alert, the error lines
+  from VictoriaLogs and their `Finding`s), renders it with a user template (`IssueTemplates`) and writes it through
+  one `IssueTracker` per Git host.
+- The dashboard keeps no state about issues. `IssueState` is a hidden marker in the issue body with the issue's key
+  and the findings it reports; `IssueReconciler` decides from it what to do, by the rules in
+  [Issues and reactions](reactions.md#rules-for-reactions).
+- `/hooks/alertmanager` is a Vert.x route outside the JSON API: it has its own bearer token instead of login and
+  CSRF. `Reactions` maps each alert to a project, reads the reactions from its service labels, applies the guardrails
+  and runs them through `ActionService` and `IssueService` as user `alertmanager`.
+
 ## Security boundaries
 
 - API keys and Git tokens never leave the server; URLs are shown without credentials.
@@ -51,6 +68,10 @@ exist, and with `tenants.<id>.repositories` only projects deployed from those re
   providers never see them.
 - The Logs card builds its LogsQL query from typed filters on the server; user text only ever ends up inside a
   quoted string.
+- Issue templates see only `IssueModel`, never configuration or tokens. Text from logs and alerts goes through
+  `md` or `codeBlock`, so it cannot mention, link or format; the marker escapes `<` and `>`.
+- Reactions are limited to issue, restart, recreate and the project's own jobs; they are off unless enabled and
+  allowed per tenant.
 - Login is OpenID Connect (authorization code flow); groups map to roles per tenant. With `auth.mode: none`,
   `NoLoginAuthenticationMechanism` gives every request the identity `anonymous`, and `TenantAccess` gives it the
   configured role; `AuthModeInterceptor` derives the rest from the same setting (OIDC off, defaults for plain HTTP).

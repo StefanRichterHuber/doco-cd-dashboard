@@ -1,13 +1,15 @@
 // Compose projects of an instance with their state, source and actions.
 import { LitElement, css, html, nothing } from 'lit';
 import { projectBadge, shared } from './shared';
-import type { Annotation, Can, LinkAnnotation, Project } from '../api';
+import type { Alert, Annotation, Can, LinkAnnotation, Project } from '../api';
+import { alertsBadge } from './alerts-list';
 import { sha } from '../format';
 import { deleteProject, projectAction } from './actions';
 
 export class ProjectsTable extends LitElement {
   static properties = {
     projects: { attribute: false },
+    alerts: { attribute: false },
     can: { attribute: false },
     tenant: {},
     instance: {},
@@ -15,6 +17,8 @@ export class ProjectsTable extends LitElement {
   };
 
   declare projects: Project[];
+  /** Alerts per project name. */
+  declare alerts: Record<string, Alert[]>;
   declare can: Can;
   declare tenant: string;
   declare instance: string;
@@ -23,6 +27,7 @@ export class ProjectsTable extends LitElement {
   constructor() {
     super();
     this.projects = [];
+    this.alerts = {};
     this.filter = '';
   }
 
@@ -109,7 +114,8 @@ export class ProjectsTable extends LitElement {
                 return html`<tr>
                   <td class="name"><a href=${href}>${p.name}</a>
                     ${p.deployment && p.deployment !== p.name ? html`<div class="muted small">${p.deployment}</div>` : nothing}</td>
-                  <td title=${p.status ? `docker compose: ${p.status}` : ''}><dcd-status variant=${projectBadge(p).variant} label=${projectBadge(p).label}></dcd-status></td>
+                  <td title=${p.status ? `docker compose: ${p.status}` : ''}><dcd-status variant=${projectBadge(p).variant} label=${projectBadge(p).label}></dcd-status>
+                    ${alertsBadge(this.alerts[p.name])}</td>
                   ${multiContext ? html`<td>${p.context}</td>` : nothing}
                   <td class="wrap">${this.repository(p)}
                     ${p.reference ? html`<div class="muted small">${p.reference}</div>` : nothing}</td>

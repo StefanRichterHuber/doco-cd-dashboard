@@ -23,6 +23,9 @@ public class AuditLog {
 
     private static final Logger LOG = Logger.getLogger("audit");
 
+    /** Identity attribute with why an action ran without a user, e.g. the alert that started a reaction. */
+    public static final String REASON = "dashboard.reason";
+
     private final Instance<CurrentVertxRequest> request;
 
     @Inject
@@ -41,6 +44,10 @@ public class AuditLog {
         fields.put("action", action);
         fields.put("target", target);
         fields.put("outcome", outcome);
+        Object reason = access.identity() == null ? null : access.identity().getAttribute(REASON);
+        if (reason != null) {
+            fields.put("reason", reason.toString());
+        }
         StringBuilder line = new StringBuilder();
         fields.forEach((k, v) -> line.append(k).append('=').append(quote(v)).append(' '));
         LOG.info(line.toString().strip());

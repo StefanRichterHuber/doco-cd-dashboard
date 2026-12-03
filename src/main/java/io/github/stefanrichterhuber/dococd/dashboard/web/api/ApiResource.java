@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 
 import jakarta.inject.Inject;
+import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
@@ -30,7 +31,9 @@ import io.github.stefanrichterhuber.dococd.dashboard.monitor.LiveEvents.LiveEven
 import io.github.stefanrichterhuber.dococd.dashboard.security.Role;
 import io.github.stefanrichterhuber.dococd.dashboard.security.TenantAccess;
 import io.github.stefanrichterhuber.dococd.dashboard.security.TenantAccess.Access;
+import io.github.stefanrichterhuber.dococd.dashboard.issues.IssueTracker.IssueHostException;
 import io.github.stefanrichterhuber.dococd.dashboard.web.ActionService;
+import io.github.stefanrichterhuber.dococd.dashboard.web.IssueService;
 import io.github.stefanrichterhuber.dococd.dashboard.web.TenantViews;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views;
 import io.quarkus.security.Authenticated;
@@ -65,6 +68,9 @@ public class ApiResource {
 
     @Inject
     LogsClient logs;
+
+    @Inject
+    IssueService issues;
 
     @GET
     @Path("/me")
@@ -128,6 +134,18 @@ public class ApiResource {
         return views.logs(scope, range, end, limit);
     }
 
+    /** Lines per level over time (all levels; service and text filter as for the lines), with the deploys. */
+    @GET
+    @Path("/t/{tenant}/i/{instance}/projects/{project}/logs/histogram")
+    public Views.LogHistogram projectLogHistogram(@PathParam("tenant") String tenant,
+            @PathParam("instance") String instance, @PathParam("project") String project,
+            @QueryParam("context") String context, @QueryParam("service") String service,
+            @QueryParam("q") String q, @QueryParam("range") String range) {
+        var access = viewer(tenant, instance);
+        var scope = views.logScope(access, instance, project, context, service, List.of(), q);
+        return views.logHistogram(access, scope, range);
+    }
+
     /**
      * Server-sent events: new log lines of a project as they arrive, plus a keep-alive ping. An error element ends
      * the stream (log store unreachable or the stream closed); the browser then stops listening.
@@ -148,6 +166,38 @@ public class ApiResource {
         Multi<Views.LogEvent> pings = Multi.createFrom().ticks().every(Duration.ofSeconds(25))
                 .map(x -> new Views.LogEvent("ping", null, null));
         return Multi.createBy().merging().streams(lines, pings);
+    }
+
+    /** The dashboard's issues of the project in its repository (from the hidden markers). */
+    @GET
+    @Path("/t/{tenant}/i/{instance}/projects/{project}/issues")
+    public Views.IssueList projectIssues(@PathParam("tenant") String tenant, @PathParam("instance") String instance,
+            @PathParam("project") String project, @QueryParam("context") String context) {
+        return issues.list(viewer(tenant, instance), instance, project, context);
+    }
+
+    /** The issue as it would be opened (texts from the template), and the existing issue with the same key. */
+    @POST
+    @Path("/t/{tenant}/i/{instance}/projects/{project}/issues/preview")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Views.IssuePreview previewIssue(@PathParam("tenant") String tenant, @PathParam("instance") String instance,
+            @PathParam("project") String project, IssueService.IssueRequest request) {
+        return issues.preview(require(tenant, instance, Role.OPERATOR), instance, project, body(request));
+    }
+
+    @POST
+    @Path("/t/{tenant}/i/{instance}/projects/{project}/issues")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public Views.IssueResult createIssue(@PathParam("tenant") String tenant, @PathParam("instance") String instance,
+            @PathParam("project") String project, IssueService.IssueRequest request) {
+        return issues.create(require(tenant, instance, Role.OPERATOR), instance, project, body(request));
+    }
+
+    private static IssueService.IssueRequest body(IssueService.IssueRequest request) {
+        if (request == null) {
+            throw new jakarta.ws.rs.BadRequestException("A JSON body is required");
+        }
+        return request;
     }
 
     @POST
@@ -258,6 +308,12 @@ public class ApiResource {
         };
         return json(status, new ErrorBody(message, u.status() == 0 ? null : u.status(),
                 u.status() == 403 ? e.permission() : null));
+    }
+
+    @ServerExceptionMapper
+    public Response issueHost(IssueHostException e) {
+        return json(e.status() == 0 ? 504 : 502, new ErrorBody(e.getMessage(), e.status() == 0 ? null : e.status(),
+                null));
     }
 
     @ServerExceptionMapper

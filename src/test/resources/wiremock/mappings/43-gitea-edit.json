@@ -1,0 +1,31 @@
+{
+  "name": "gitea-edit",
+  "priority": 5,
+  "request": {
+    "method": "PATCH",
+    "urlPathPattern": "/gitea/api/v1/repos/acme/shop/issues/[0-9]+",
+    "headers": {
+      "Authorization": {
+        "equalTo": "token issue-token"
+      }
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "number": 12,
+      "title": "edited",
+      "state": "open",
+      "body": "body",
+      "html_url": "https://git.example.com/acme/shop/issues/12",
+      "user": {
+        "login": "dashboard-bot"
+      },
+      "created_at": "2026-12-01T10:00:00Z",
+      "updated_at": "2026-12-02T10:00:00Z"
+    }
+  }
+}

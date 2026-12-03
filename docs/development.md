@@ -50,14 +50,17 @@ rather than the JSON files.
 |---|---|
 | `config/` | `DashboardConfig` (the YAML mapping) and `Registry` (validated configuration with secrets loaded) |
 | `doco/` | REST client for doco-cd's API, its models, one client per instance |
-| `logs/` | `LogsClient`: LogsQL queries and live tail against VictoriaLogs (Logs card) |
+| `logs/` | `LogsClient`: LogsQL queries, level counts and live tail against VictoriaLogs (Logs card) |
+| `prometheus/` | `PrometheusClient` and `AlertsMonitor`: the alerts of each host |
+| `issues/` | Issue trackers per Git host, the state marker, the reconcile rules, the templates and their data |
+| `reactions/` | `/hooks/alertmanager` and the reactions declared in service labels |
 | `monitor/` | `InstanceMonitor` polls every instance into an `InstanceSnapshot`; `LiveEvents` tells browsers about changes |
 | `annotations/` | `Annotations` runs the `AnnotationProvider`s (`providers/`) over containers and services: links and facts from labels and ports |
 | `metrics/` | Prometheus text parser, scraper and in-memory store for the charts |
 | `git/` | `GitRepoProbe`: reads a repository's refs over Git smart HTTP (no clone) |
 | `health/` | SmallRye Health checks |
 | `security/` | Tenants, roles, audit log |
-| `web/` | Qute pages (`PageResource`), JSON API (`api/ApiResource`), tenant views and actions |
+| `web/` | Qute pages (`PageResource`), JSON API (`api/ApiResource`), tenant views, actions and issues (`IssueService`) |
 | `src/main/resources/templates/` | Page shell: top bar, navigation, breadcrumbs |
 | `src/main/resources/web/app/` | Frontend: `api.ts` mirrors the Java records in `Views.java`; `components/` holds one Lit element per page and the widgets they use; `components/annotations/` one element per annotation kind |
 

@@ -60,6 +60,8 @@ class HealthTest {
                 .body("checks.find { it.name == 'doco-cd instances' }.data.beta",
                         containsString("lacks the permission projects:inspect"))
                 .body("checks.find { it.name == 'doco-cd instances' }.data.'alpha.metrics'", is("UP"))
+                .body("checks.find { it.name == 'doco-cd instances' }.data.'alpha.prometheus'", is("UP"))
+                .body("checks.find { it.name == 'doco-cd instances' }.data", not(org.hamcrest.Matchers.hasKey("beta.prometheus")))
                 .body("checks.find { it.name == 'Git repositories' }.data.shop", containsString("refs/heads/main @ 3f1c2a9b8e7d"))
                 .body("checks.find { it.name == 'Git repositories' }.data.infra", is("UP (not checked)"))
                 .body(not(containsString("alpha-key")))

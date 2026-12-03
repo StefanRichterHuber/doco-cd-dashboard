@@ -41,12 +41,18 @@ to the Docker hosts a safe way to restart a project, run a job or trigger a depl
   state.
 - **Metrics**: charts from doco-cd's Prometheus endpoint (deployments, durations, polls, webhooks, job runs).
 - **Logs** (optional): a project's container logs from [VictoriaLogs](https://docs.victoriametrics.com/victorialogs/),
-  filtered by service, level and text, or followed live. See [Logs](docs/logs.md).
+  filtered by service, level and text, or followed live, with lines per level over time and the deploys marked. See
+  [Logs](docs/logs.md).
+- **Alerts** (optional): the firing and pending alerts of your Prometheus, on the project they are about. See
+  [Alerts](docs/alerts.md).
 
 ### Act on it
 
 - Start, stop, restart and recreate Compose projects; scale, restart and run Swarm services.
 - Run a scheduled job now; ask doco-cd to deploy a repository now.
+- Open an issue in the project's repository about its errors or an alert, from your own templates, which can also
+  start a Git bot. Or let Alertmanager's alerts open issues, restart a project or run a job, as declared in its
+  labels. See [Issues and reactions](docs/reactions.md).
 - Admins: remove projects and stacks (optionally with volumes and images), compact Git mirrors.
 
 ### Share it safely
@@ -204,6 +210,8 @@ Without logs, leave out `DOCO_CD_LOGS_URL` and everything below `dashboard`. Nee
 | [Configuration](docs/configuration.md) | Environment variables, identity providers, reverse proxy or plain HTTP, every `dashboard.yaml` option, roles, API keys |
 | [Annotations](docs/annotations.md) | Links and details from labels and ports, and how to turn them off |
 | [Logs](docs/logs.md) | Setting up VictoriaLogs and a log agent for the Logs card |
+| [Alerts](docs/alerts.md) | Showing Prometheus alerts on their projects |
+| [Issues and reactions](docs/reactions.md) | Issues in the project's repository, issue templates, reactions to alerts |
 | [Operations](docs/operations.md) | Image tags, health checks, audit log, security notes |
 | [Architecture](docs/architecture.md) | How the dashboard works inside, and how to extend it |
 | [Development](docs/development.md) | Building, testing and releasing |
