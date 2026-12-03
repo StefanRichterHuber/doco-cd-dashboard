@@ -44,6 +44,10 @@ The responses follow what doco-cd 0.139.0 returns. Its OpenAPI description is se
 `OPENAPI_ENABLED=true`. When doco-cd changes its API, compare against a real instance and update the generator
 rather than the JSON files.
 
+The build measures test coverage with JaCoCo: `quarkus-jacoco` for the `@QuarkusTest` classes, the JaCoCo agent for
+plain unit tests, both into `target/jacoco-quarkus.exec`. The combined report is in `target/jacoco-report/`
+(`index.html`, `jacoco.xml`).
+
 ## Layout
 
 | Path | Contents |
@@ -92,7 +96,9 @@ Registry, group, name and the OCI labels are set in `application.properties`.
 ## CI and releases
 
 [ci.yml](../.github/workflows/ci.yml) builds and tests every push and pull request, and builds the image. Pushes to
-`main` also publish the image for amd64 and arm64 as `:main` and `:sha-<commit>`.
+`main` also publish the image for amd64 and arm64 as `:main` and `:sha-<commit>`. Each run keeps the coverage report
+as the artifact `coverage-report`; on pull requests, the coverage of the project and of the changed lines is posted as
+a comment, which later pushes update.
 
 [release.yml](../.github/workflows/release.yml) runs on version tags:
 

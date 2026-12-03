@@ -3,6 +3,7 @@ name: CI
 # Every push and pull request: build, test and build the image (Quarkus Docker extension, src/main/docker/Dockerfile.jvm).
 # Pushes to main also publish it for amd64 and arm64 as ghcr.io/<owner>/doco-cd-dashboard:main and :sha-<commit>.
 # Releases (tags v*) are built by release.yml.
+# Test coverage (JaCoCo, target/jacoco-report) is posted as a comment on pull requests and kept as an artifact.
 
 on:
   push:
@@ -22,6 +23,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      pull-requests: write # coverage comment
     env:
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     steps:
@@ -65,3 +67,26 @@ jobs:
             )
           fi
           ./mvnw -B verify "${args[@]}"
+
+      - name: Keep the coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: target/jacoco-report/
+          if-no-files-found: ignore
+
+      # Coverage of the whole project and of the lines this pull request changes, as a comment (updated on each push)
+      # and in the job summary. The minimums only choose the emoji; they do not fail the build.
+      - name: Coverage comment
+        if: github.event_name == 'pull_request'
+        uses: madrapps/jacoco-report@v1.8.0
+        with:
+          paths: ${{ github.workspace }}/target/jacoco-report/jacoco.xml
+          token: ${{ secrets.GITHUB_TOKEN }}
+          min-coverage-overall: 80
+          min-coverage-changed-lines: 80
+          coverage-counter-type: LINE
+          title: Code coverage
+          update-comment: true
+          comment-type: both
