@@ -1,0 +1,23 @@
+{
+  "name": "prom-host-uptime",
+  "priority": 4,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-prometheus/api/v1/query",
+    "queryParameters": {
+      "query": {
+        "matches": "max\\(node_time_seconds\\{host=\"alpha-host\"\\} - node_boot_time_seconds\\{host=\"alpha-host\"\\}\\)"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\":\"success\",\"data\":{\"resultType\":\"vector\",\"result\":[{\"metric\":{},\"value\":[{{now offset='0 seconds' format='unix'}},\"864000\"]}]}}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

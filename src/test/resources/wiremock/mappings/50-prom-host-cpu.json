@@ -1,0 +1,23 @@
+{
+  "name": "prom-host-cpu",
+  "priority": 4,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-prometheus/api/v1/query_range",
+    "queryParameters": {
+      "query": {
+        "matches": "100 \\* \\(1 - avg\\(rate\\(node_cpu_seconds_total\\{host=\"alpha-host\",mode=\"idle\"\\}.*"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":{},\"values\":[[{{now offset='-50 minutes' format='unix'}},\"20\"],[{{now offset='-45 minutes' format='unix'}},\"21\"],[{{now offset='-40 minutes' format='unix'}},\"22\"],[{{now offset='-35 minutes' format='unix'}},\"23\"],[{{now offset='-30 minutes' format='unix'}},\"24\"],[{{now offset='-25 minutes' format='unix'}},\"25\"],[{{now offset='-20 minutes' format='unix'}},\"26\"],[{{now offset='-15 minutes' format='unix'}},\"27\"],[{{now offset='-10 minutes' format='unix'}},\"28\"],[{{now offset='-5 minutes' format='unix'}},\"29\"],[{{now offset='-0 minutes' format='unix'}},\"30\"]]}]}}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

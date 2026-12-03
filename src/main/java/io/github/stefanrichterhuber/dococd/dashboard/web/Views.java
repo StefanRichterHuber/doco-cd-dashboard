@@ -16,6 +16,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.monitor.Connection;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.ProjectRow;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.Section;
 import io.github.stefanrichterhuber.dococd.dashboard.prometheus.PrometheusClient.Alert;
+import io.github.stefanrichterhuber.dococd.dashboard.prometheus.PrometheusMetrics;
 
 /** What the browser gets: views of the snapshots, narrowed to one tenant. Mirrored by web/app/api.ts. */
 public final class Views {
@@ -38,7 +39,8 @@ public final class Views {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record InstanceSummary(String id, String name, String url, Connection connection, boolean swarm,
             String fetchedAt, Integer projects, Integer projectsHealthy, Integer services, Integer jobs,
-            Integer jobsFailing, int runsFailed24h, Run lastRun, boolean metrics) {
+            Integer jobsFailing, int runsFailed24h, Run lastRun, boolean metrics, boolean hostMetrics,
+            boolean containerMetrics) {
     }
 
     public record RunRow(String instance, String instanceName, Run run) {
@@ -88,7 +90,31 @@ public final class Views {
 
     /** logs: whether the instance has a log store for this project's context (the Logs card). */
     public record ProjectView(TenantRef tenant, Can can, InstanceRef instance, ProjectRow project, boolean live,
-            String error, List<RunRow> runs, boolean logs, ProjectAlerts alerts, boolean issues) {
+            String error, List<RunRow> runs, boolean logs, ProjectAlerts alerts, boolean issues,
+            ProjectMetricsInfo metrics) {
+    }
+
+    /**
+     * Which metrics a project page can show: containers (the instance has a Prometheus connection and the project
+     * runs in its first Docker context) and the ids of the metrics the project declares (only for tenants that see
+     * whole instances).
+     */
+    public record ProjectMetricsInfo(boolean containers, List<String> custom) {
+
+        static final ProjectMetricsInfo NONE = new ProjectMetricsInfo(false, List.of());
+    }
+
+    /**
+     * Current CPU and memory per project, for the projects of context (the instance's first) only, and their sum
+     * (null when Prometheus has no series of them).
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Resources(String context, Map<String, PrometheusMetrics.Usage> projects,
+            PrometheusMetrics.Usage total, String error) {
+    }
+
+    /** The host's charts, its uptime (seconds) and filesystems. */
+    public record HostMetrics(PrometheusMetrics.Charts metrics, PrometheusMetrics.HostNow now) {
     }
 
     /** Log lines of a project in a time window, oldest first; query is the LogsQL that was run. */

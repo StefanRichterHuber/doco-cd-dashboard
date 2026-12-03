@@ -45,6 +45,9 @@ to the Docker hosts a safe way to restart a project, run a job or trigger a depl
   [Logs](docs/logs.md).
 - **Alerts** (optional): the firing and pending alerts of your Prometheus, on the project they are about. See
   [Alerts](docs/alerts.md).
+- **Container and host metrics** (optional): CPU, memory and network per project and service (cAdvisor), summed up
+  per instance, the Docker host (node-exporter), and metrics a project declares in its labels, from your Prometheus.
+  See [Metrics](docs/metrics.md).
 
 ### Act on it
 
@@ -156,6 +159,8 @@ services:
       DOCO_CD_API_KEY: change-me              # from doco-cd's API_KEYS; role inspect is enough to look
       DASHBOARD_AUTH_MODE: none               # no login: everyone who reaches port 8080 is a viewer
       DOCO_CD_LOGS_URL: http://victorialogs:9428   # optional: logs
+      DOCO_CD_PROMETHEUS_URL: http://prometheus:9090   # optional: metrics
+      DOCO_CD_PROMETHEUS_LABELS: host=docker           # optional: metrics
 
   # Optional: container logs of this host for the Logs card. Run on the host doco-cd deploys to.
   victorialogs:
@@ -168,7 +173,24 @@ services:
     volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
     configs: [{ source: vector, target: /etc/vector/vector.yaml }]
 
+  # Optional: CPU, memory and network of this host's containers for the Metrics card and the projects table
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
+    volumes: ["prometheus:/prometheus"]
+    configs: [{ source: prometheus, target: /etc/prometheus/prometheus.yml }]
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.55.1
+    command: ["--docker_only=true", "--enable_metrics=cpu,memory,network", "--store_container_labels=false",
+              "--whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service"]
+    volumes: ["/:/rootfs:ro", "/var/run:/var/run:ro", "/sys:/sys:ro", "/var/lib/docker/:/var/lib/docker:ro"]
+
 configs:
+  prometheus:
+    content: |
+      scrape_configs:
+        - job_name: cadvisor
+          static_configs: [{ targets: ["cadvisor:8080"], labels: { host: docker } }]
   vector:
     content: |
       sources:
@@ -194,9 +216,12 @@ configs:
 
 volumes:
   vlogs:
+  prometheus:
 ```
 
-Without logs, leave out `DOCO_CD_LOGS_URL` and everything below `dashboard`. Needs Docker Compose v2.23 or newer.
+Without logs, leave out `DOCO_CD_LOGS_URL`, `victorialogs`, `vector` and the `vector` config. Without metrics, leave out
+the `DOCO_CD_PROMETHEUS_*` lines, `prometheus`, `cadvisor` and the `prometheus` config; with a Prometheus of your own,
+point `DOCO_CD_PROMETHEUS_URL` at it instead (see [Metrics](docs/metrics.md)). Needs Docker Compose v2.23 or newer.
 [examples/compose.quickstart.yaml](examples/compose.quickstart.yaml) is the same with comments and log levels.
 
 > **No login means: anyone who can reach port 8080 sees everything.** With
@@ -211,6 +236,7 @@ Without logs, leave out `DOCO_CD_LOGS_URL` and everything below `dashboard`. Nee
 | [Annotations](docs/annotations.md) | Links and details from labels and ports, and how to turn them off |
 | [Logs](docs/logs.md) | Setting up VictoriaLogs and a log agent for the Logs card |
 | [Alerts](docs/alerts.md) | Showing Prometheus alerts on their projects |
+| [Metrics](docs/metrics.md) | Container and host metrics from Prometheus, and metrics projects declare |
 | [Issues and reactions](docs/reactions.md) | Issues in the project's repository, issue templates, reactions to alerts |
 | [Operations](docs/operations.md) | Image tags, health checks, audit log, security notes |
 | [Architecture](docs/architecture.md) | How the dashboard works inside, and how to extend it |

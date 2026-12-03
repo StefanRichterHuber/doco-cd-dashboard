@@ -1,0 +1,21 @@
+{
+  "name": "prom-empty-range",
+  "priority": 9,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-prometheus/api/v1/query_range"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "status": "success",
+      "data": {
+        "resultType": "matrix",
+        "result": []
+      }
+    }
+  }
+}

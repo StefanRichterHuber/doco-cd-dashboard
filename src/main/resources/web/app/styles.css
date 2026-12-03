@@ -16,6 +16,16 @@
   --dcd-seq-4: #184f95;
   --dcd-grid: #e1e0d9;
   --dcd-axis: #c3c2b7;
+  /* categorical slots for lines (identity), in this fixed order; validated for color vision deficiency in both
+     modes (dataviz validate_palette.js). Series past the eighth are drawn in --dcd-neutral, never a new hue. */
+  --dcd-cat-1: #2a78d6;
+  --dcd-cat-2: #f47230;
+  --dcd-cat-3: #00b894;
+  --dcd-cat-4: #f2a600;
+  --dcd-cat-5: #ee7fac;
+  --dcd-cat-6: #008a17;
+  --dcd-cat-7: #6a4ce2;
+  --dcd-cat-8: #ec4647;
 }
 
 html.wa-dark {
@@ -28,6 +38,14 @@ html.wa-dark {
   --dcd-seq-4: #86b6ef;
   --dcd-grid: #2c2c2a;
   --dcd-axis: #383835;
+  --dcd-cat-1: #3987e5;
+  --dcd-cat-2: #e76624;
+  --dcd-cat-3: #00a888;
+  --dcd-cat-4: #d28e05;
+  --dcd-cat-5: #e24d8b;
+  --dcd-cat-6: #0aac23;
+  --dcd-cat-7: #9887ef;
+  --dcd-cat-8: #eb6263;
 }
 
 body {

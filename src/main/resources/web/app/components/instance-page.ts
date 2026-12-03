@@ -1,21 +1,45 @@
-// One instance: connection, then tabs for projects, stacks, jobs, sync windows, runs and metrics.
+// One instance: connection, then tabs for projects, stacks, jobs, sync windows, runs, doco-cd's metrics, the
+// containers by project and the host.
 import { css, html, nothing } from 'lit';
 import { LiveElement } from './live-element';
 import { shared } from './shared';
-import type { InstanceView } from '../api';
+import { get, type InstanceView, type Resources } from '../api';
 import type { LiveEvent } from '../live';
 import { compact as compactMirrors } from './actions';
 import { alertsVariant } from './alerts-list';
 
 export class InstancePage extends LiveElement<InstanceView> {
-  static properties = { instance: {}, tab: { state: true } };
+  static properties = { instance: {}, tab: { state: true }, resources: { state: true } };
 
   declare instance: string;
   declare tab: string;
+  /** Current CPU and memory per project (Prometheus), reloaded once a minute; null until known. */
+  declare resources: Resources | null;
+  private resourcesTimer?: number;
 
   constructor() {
     super();
     this.tab = new URLSearchParams(window.location.search).get('tab') ?? 'projects';
+    this.resources = null;
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.loadResources();
+    this.resourcesTimer = window.setInterval(() => this.loadResources(), 60_000);
+  }
+
+  disconnectedCallback() {
+    window.clearInterval(this.resourcesTimer);
+    super.disconnectedCallback();
+  }
+
+  private async loadResources() {
+    try {
+      this.resources = await get<Resources>(`${this.path()}/resources`);
+    } catch {
+      this.resources = null; // the table simply shows no usage columns
+    }
   }
 
   static styles = [
@@ -85,10 +109,13 @@ export class InstancePage extends LiveElement<InstanceView> {
         <wa-tab slot="nav" panel="windows">Sync windows</wa-tab>
         <wa-tab slot="nav" panel="runs">Runs${count(d.runs.data)}</wa-tab>
         ${i.metrics ? html`<wa-tab slot="nav" panel="metrics">Metrics</wa-tab>` : nothing}
+        ${i.containerMetrics ? html`<wa-tab slot="nav" panel="containers">Containers</wa-tab>` : nothing}
+        ${i.hostMetrics ? html`<wa-tab slot="nav" panel="host">Host</wa-tab>` : nothing}
 
         <wa-tab-panel name="projects">
           <dcd-section-error .section=${d.projects}></dcd-section-error>
-          <dcd-projects-table .projects=${d.projects.data ?? []} .alerts=${d.alerts.projects} .can=${d.can} tenant=${this.tenant} instance=${i.id}></dcd-projects-table>
+          <dcd-projects-table .projects=${d.projects.data ?? []} .alerts=${d.alerts.projects} .resources=${this.resources}
+            .can=${d.can} tenant=${this.tenant} instance=${i.id}></dcd-projects-table>
         </wa-tab-panel>
         ${i.swarm
           ? html`<wa-tab-panel name="stacks">
@@ -115,6 +142,20 @@ export class InstancePage extends LiveElement<InstanceView> {
         ${i.metrics
           ? html`<wa-tab-panel name="metrics">
               ${this.tab === 'metrics' ? html`<dcd-metrics-panel tenant=${this.tenant} instance=${i.id}></dcd-metrics-panel>` : nothing}
+            </wa-tab-panel>`
+          : nothing}
+        ${i.containerMetrics
+          ? html`<wa-tab-panel name="containers">
+              ${this.tab === 'containers'
+                ? html`<dcd-resources-panel kind="instance" tenant=${this.tenant} instance=${i.id}></dcd-resources-panel>`
+                : nothing}
+            </wa-tab-panel>`
+          : nothing}
+        ${i.hostMetrics
+          ? html`<wa-tab-panel name="host">
+              ${this.tab === 'host'
+                ? html`<dcd-resources-panel kind="host" tenant=${this.tenant} instance=${i.id}></dcd-resources-panel>`
+                : nothing}
             </wa-tab-panel>`
           : nothing}
       </wa-tab-group>

@@ -65,6 +65,28 @@ export function bytes(value: number | null | undefined): string {
   return `${numberFormat.format(v)} ${units[i]}`;
 }
 
+/**
+ * Formatter for a metric unit (docs/metrics.md): bytes, bytes/s, seconds, percent (0-100), ratio (0-1), cores
+ * (1 = one core, shown as %), count or none.
+ */
+export function byUnit(unit: string | null | undefined): (value: number | null | undefined) => string {
+  switch (unit) {
+    case 'bytes':
+      return bytes;
+    case 'bytes/s':
+      return (v) => (v == null ? DASH : `${bytes(v)}/s`);
+    case 'seconds':
+      return (v) => (v == null ? DASH : duration(v * 1000));
+    case 'percent':
+      return (v) => (v == null ? DASH : `${numberFormat.format(v)} %`);
+    case 'ratio':
+    case 'cores':
+      return percent;
+    default:
+      return compact;
+  }
+}
+
 export const STATUS_LABEL: Record<string, string> = {
   accepted: 'Accepted',
   running: 'Running',

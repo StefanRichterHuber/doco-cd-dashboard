@@ -1,0 +1,23 @@
+{
+  "name": "prom-custom-requests",
+  "priority": 4,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-prometheus/api/v1/query_range",
+    "queryParameters": {
+      "query": {
+        "matches": "sum by \\(code\\) \\(rate\\(shop_http_requests_total\\[[0-9]+s\\]\\)\\)"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":{\"code\": \"200\"},\"values\":[[{{now offset='-50 minutes' format='unix'}},\"4.5\"],[{{now offset='-45 minutes' format='unix'}},\"4.5\"],[{{now offset='-40 minutes' format='unix'}},\"4.5\"],[{{now offset='-35 minutes' format='unix'}},\"4.5\"],[{{now offset='-30 minutes' format='unix'}},\"4.5\"],[{{now offset='-25 minutes' format='unix'}},\"4.5\"],[{{now offset='-20 minutes' format='unix'}},\"4.5\"],[{{now offset='-15 minutes' format='unix'}},\"4.5\"],[{{now offset='-10 minutes' format='unix'}},\"4.5\"],[{{now offset='-5 minutes' format='unix'}},\"4.5\"],[{{now offset='-0 minutes' format='unix'}},\"4.5\"]]},{\"metric\":{\"code\": \"500\"},\"values\":[[{{now offset='-50 minutes' format='unix'}},\"0.2\"],[{{now offset='-45 minutes' format='unix'}},\"0.2\"],[{{now offset='-40 minutes' format='unix'}},\"0.2\"],[{{now offset='-30 minutes' format='unix'}},\"NaN\"],[{{now offset='-25 minutes' format='unix'}},\"0.2\"],[{{now offset='-20 minutes' format='unix'}},\"0.2\"],[{{now offset='-15 minutes' format='unix'}},\"0.2\"],[{{now offset='-10 minutes' format='unix'}},\"0.2\"],[{{now offset='-5 minutes' format='unix'}},\"0.2\"],[{{now offset='-0 minutes' format='unix'}},\"0.2\"]]}]}}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

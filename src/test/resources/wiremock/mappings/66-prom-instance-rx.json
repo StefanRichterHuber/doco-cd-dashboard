@@ -1,0 +1,23 @@
+{
+  "name": "prom-instance-rx",
+  "priority": 4,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-prometheus/api/v1/query_range",
+    "queryParameters": {
+      "query": {
+        "matches": ".*container_network_receive_bytes_total\\{host=\"alpha-host\",container_label_com_docker_compose_project!=\"\",interface!~[^}]*\\}.*"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":{},\"values\":[[{{now offset='-50 minutes' format='unix'}},\"15000\"],[{{now offset='-45 minutes' format='unix'}},\"15000\"],[{{now offset='-40 minutes' format='unix'}},\"15000\"],[{{now offset='-35 minutes' format='unix'}},\"15000\"],[{{now offset='-30 minutes' format='unix'}},\"15000\"],[{{now offset='-25 minutes' format='unix'}},\"15000\"],[{{now offset='-20 minutes' format='unix'}},\"15000\"],[{{now offset='-15 minutes' format='unix'}},\"15000\"],[{{now offset='-10 minutes' format='unix'}},\"15000\"],[{{now offset='-5 minutes' format='unix'}},\"15000\"],[{{now offset='-0 minutes' format='unix'}},\"15000\"]]}]}}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

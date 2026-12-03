@@ -159,6 +159,40 @@ public class RegistryTest {
     }
 
     @Test
+    void theContainerLabelNamesDefaultToCAdvisorsAndAreValidated() {
+        Map<String, String> p = valid();
+        p.put("dashboard.instances.a.prometheus.url", "http://prometheus:9090");
+        var prometheus = registry(p).instance("a").orElseThrow().prometheus().orElseThrow();
+        assertEquals("container_label_com_docker_compose_project", prometheus.projectLabel());
+        assertEquals("container_label_com_docker_compose_service", prometheus.serviceLabel());
+
+        p.put("dashboard.instances.a.prometheus.container-labels.project", "project");
+        assertEquals("project", registry(p).instance("a").orElseThrow().prometheus().orElseThrow().projectLabel());
+
+        p.put("dashboard.instances.a.prometheus.container-labels.service", "compose.service");
+        String m = assertThrows(ConfigurationException.class, () -> registry(p)).getMessage();
+        assertTrue(m.contains("dashboard.instances.a.prometheus.container-labels.service: 'compose.service' is not a "
+                + "valid label name"), m);
+    }
+
+    @Test
+    void theContainerLabelNamesOfTheEnvironmentInstanceAreAList() {
+        Map<String, String> p = new HashMap<>();
+        p.put("dashboard.auth.mode", "none");
+        p.put("dashboard.doco-cd.url", "http://192.168.1.10:8090/");
+        p.put("dashboard.doco-cd.api-key", "key");
+        p.put("dashboard.doco-cd.prometheus-url", "http://prometheus:9090");
+        p.put("dashboard.doco-cd.prometheus-container-labels", "service=svc");
+        var prometheus = registry(p).instance(Registry.ENV_INSTANCE).orElseThrow().prometheus().orElseThrow();
+        assertEquals("container_label_com_docker_compose_project", prometheus.projectLabel());
+        assertEquals("svc", prometheus.serviceLabel());
+
+        p.put("dashboard.doco-cd.prometheus-container-labels", "stack=s");
+        String m = assertThrows(ConfigurationException.class, () -> registry(p)).getMessage();
+        assertTrue(m.contains("DOCO_CD_PROMETHEUS_CONTAINER_LABELS knows project and service, not stack"), m);
+    }
+
+    @Test
     void issueSettingsAreDerivedFromTheCloneUrl() {
         assertTrue(registry(valid()).repository("app").orElseThrow().issues().isEmpty());
         Map<String, String> p = valid();

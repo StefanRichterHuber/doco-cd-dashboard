@@ -10,7 +10,7 @@ How the dashboard works inside, and where to extend it. For building and running
     ▲                 │   │ ──Prometheus──────────────▶ doco-cd metrics endpoint
     └──server-sent────┘   │ ──Git smart HTTP──────────▶ Git repositories
        events             │ ──LogsQL───────────────────▶ VictoriaLogs (optional)
-                          │ ──/api/v1/alerts───────────▶ Prometheus API (optional)
+                          │ ──/api/v1/alerts, query───▶ Prometheus API (optional)
                           │ ──issues API (issue token)─▶ Gitea, GitHub, GitLab (optional)
  Alertmanager ──webhook──▶┘ /hooks/alertmanager (optional)
 ```
@@ -28,6 +28,9 @@ configuration is one YAML file, and everything else is either asked from doco-cd
   (`metrics-retention`).
 - **Alerts.** With a Prometheus connection, `AlertsMonitor` asks for the host's alerts on every refresh and tells
   browsers only when they changed. `TenantViews` assigns them to projects by their `project` label.
+- **Container and host metrics** are not polled: `PrometheusMetrics` queries Prometheus when a page shows the charts.
+  The server builds the PromQL (label values quoted with `PromQL.quote`, always narrowed to `prometheus.labels`) or
+  takes it from a project's `doco-cd-dashboard.metric.*` labels (`CustomMetrics`); the browser only names a range.
 - **Git repositories** are probed with Git's smart HTTP protocol (reading the refs, no clone) for the health checks
   and the drift display.
 - **Live updates.** When a snapshot differs from the previous one, `LiveEvents` sends a small event ("instance

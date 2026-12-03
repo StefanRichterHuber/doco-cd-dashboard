@@ -55,7 +55,7 @@ plain unit tests, both into `target/jacoco-quarkus.exec`. The combined report is
 | `config/` | `DashboardConfig` (the YAML mapping) and `Registry` (validated configuration with secrets loaded) |
 | `doco/` | REST client for doco-cd's API, its models, one client per instance |
 | `logs/` | `LogsClient`: LogsQL queries, level counts and live tail against VictoriaLogs (Logs card) |
-| `prometheus/` | `PrometheusClient` and `AlertsMonitor`: the alerts of each host |
+| `prometheus/` | `PrometheusClient`, `AlertsMonitor` (the alerts of each host), `PrometheusMetrics`, `PromQL` and `CustomMetrics` (container, host and declared metrics) |
 | `issues/` | Issue trackers per Git host, the state marker, the reconcile rules, the templates and their data |
 | `reactions/` | `/hooks/alertmanager` and the reactions declared in service labels |
 | `monitor/` | `InstanceMonitor` polls every instance into an `InstanceSnapshot`; `LiveEvents` tells browsers about changes |

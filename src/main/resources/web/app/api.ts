@@ -225,6 +225,10 @@ export interface InstanceSummary {
   runsFailed24h: number;
   lastRun?: Run;
   metrics: boolean;
+  /** Whether the Host tab is offered: a Prometheus connection, and a tenant that sees the whole instance. */
+  hostMetrics: boolean;
+  /** Prometheus is configured: the instance's containers can be charted by project. */
+  containerMetrics: boolean;
 }
 
 export interface RunRow {
@@ -327,6 +331,54 @@ export interface ProjectView {
   alerts: ProjectAlerts;
   /** Whether the project's repository has issues configured. */
   issues: boolean;
+  metrics: ProjectMetricsInfo;
+}
+
+/** containers: CPU, memory and network from cAdvisor; custom: ids of the metrics the project declares. */
+export interface ProjectMetricsInfo {
+  containers: boolean;
+  custom: string[];
+}
+
+/** A chart from Prometheus; queries are the PromQL that ran, error says why it has no data. */
+export interface MetricChart {
+  id: string;
+  title: string;
+  unit?: string;
+  series: { label: string; values: (number | null)[] }[];
+  queries: string[];
+  error?: string;
+  note?: string;
+}
+
+/** Charts of one range; columns are the times of the points. */
+export interface MetricCharts {
+  range: string;
+  step: string;
+  columns: string[];
+  charts: MetricChart[];
+}
+
+export interface Filesystem {
+  mountpoint: string;
+  device?: string;
+  fstype?: string;
+  size?: number;
+  avail?: number;
+}
+
+export interface HostMetrics {
+  metrics: MetricCharts;
+  now: { uptime?: number; filesystems: Filesystem[]; error?: string };
+}
+
+/** Current CPU (cores) and memory (bytes) per project of the instance's first context. */
+export interface Resources {
+  context: string;
+  projects: Record<string, { cpu?: number; memory?: number }>;
+  /** The sum over these projects; missing without data. */
+  total?: { cpu?: number; memory?: number };
+  error?: string;
 }
 
 /** One finding of an issue: an error (by its signature) or an alert's start. */

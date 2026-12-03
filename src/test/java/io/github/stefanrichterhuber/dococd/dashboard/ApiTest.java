@@ -415,6 +415,129 @@ class ApiTest {
 
     @Test
     @TestSecurity(user = "dev", roles = "acme-dev")
+    void aProjectShowsItsContainerMetricsAndTheMetricsItDeclares() {
+        given().get("/api/t/acme/i/alpha/projects/shop-web").then().statusCode(200)
+                .body("metrics.containers", is(true))
+                .body("metrics.custom", org.hamcrest.Matchers.contains("Bad_ID", "connections", "requests"));
+        given().get("/api/t/acme/i/beta/projects/shop-web").then().statusCode(404);
+        given().queryParam("range", "1h").get("/api/t/acme/i/alpha/projects/shop-web/metrics").then().statusCode(200)
+                .body("range", is("1h"))
+                .body("step", is("PT1M"))
+                .body("columns", hasSize(61))
+                .body("charts.id", org.hamcrest.Matchers.contains("cpu", "memory", "network", "custom-Bad_ID",
+                        "custom-connections", "custom-requests"))
+                // per service, the points every 5 minutes fall on columns
+                .body("charts[0].series.label", org.hamcrest.Matchers.contains("app", "db"))
+                .body("charts[0].unit", is("cores"))
+                .body("charts[0].series[1].values.findAll { it != null }.size()", is(11))
+                .body("charts[0].series[1].values[60]", is(0.05f))
+                .body("charts[0].queries[0]", org.hamcrest.Matchers.containsString(
+                        "{host=\"alpha-host\",container_label_com_docker_compose_project=\"shop-web\"}"))
+                .body("charts[2].series.label", org.hamcrest.Matchers.contains("received", "sent"))
+                .body("charts[3].error", org.hamcrest.Matchers.containsString("not a valid metric id"))
+                .body("charts[3].queries", org.hamcrest.Matchers.empty())
+                // a query that matches nothing: no series, no error
+                .body("charts[4].series", org.hamcrest.Matchers.empty())
+                .body("charts[4].error", nullValue())
+                .body("charts[4].unit", is("count"))
+                .body("charts[5].title", is("Requests"))
+                .body("charts[5].series.label", org.hamcrest.Matchers.contains("HTTP 200", "HTTP 500"))
+                .body("charts[5].queries[0]", is("sum by (code) (rate(shop_http_requests_total[120s]))"))
+                // the gap and the NaN of the second series
+                .body("charts[5].series[1].values.findAll { it != null }.size()", is(9));
+        given().queryParam("range", "2y").get("/api/t/acme/i/alpha/projects/shop-web/metrics").then()
+                .statusCode(400);
+        given().get("/api/t/acme/i/alpha/projects/nope/metrics").then().statusCode(404);
+    }
+
+    @Test
+    @TestSecurity(user = "ops", roles = "shop-ops")
+    void restrictedTenantsGetContainerMetricsButNoDeclaredOnesAndNoHost() {
+        given().get("/api/t/shop-team/i/alpha").then().statusCode(200)
+                .body("instance.hostMetrics", is(false));
+        given().get("/api/t/shop-team/i/alpha/projects/shop-web").then().statusCode(200)
+                .body("metrics.containers", is(true))
+                .body("metrics.custom", org.hamcrest.Matchers.empty());
+        given().get("/api/t/shop-team/i/alpha/projects/shop-web/metrics").then().statusCode(200)
+                .body("range", is("6h"))
+                .body("charts.id", org.hamcrest.Matchers.contains("cpu", "memory", "network"));
+        given().get("/api/t/shop-team/i/alpha/projects/docs-site/metrics").then().statusCode(404);
+        given().get("/api/t/shop-team/i/alpha/host-metrics").then().statusCode(404);
+        given().get("/api/t/shop-team/i/alpha/resources").then().statusCode(200)
+                .body("projects.keySet()", org.hamcrest.Matchers.contains("shop-web"));
+        wiremock.verifyThat(0, getRequestedFor(urlPathEqualTo("/alpha-prometheus/api/v1/query_range"))
+                .withQueryParam("query", com.github.tomakehurst.wiremock.client.WireMock.containing("shop_http")));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void theHostShowsItsChartsUptimeAndFilesystems() {
+        given().get("/api/t/acme/i/alpha").then().statusCode(200)
+                .body("instance.hostMetrics", is(true));
+        given().get("/api/t/acme/i/beta").then().statusCode(200)
+                .body("instance.hostMetrics", is(false));
+        given().get("/api/t/acme/i/alpha/host-metrics").then().statusCode(200)
+                .body("metrics.charts.id", org.hamcrest.Matchers.contains("cpu", "memory", "load", "network"))
+                .body("metrics.charts.findAll { it.error != null }", org.hamcrest.Matchers.empty())
+                .body("metrics.charts[1].series.label", org.hamcrest.Matchers.contains("used", "total"))
+                .body("metrics.charts[2].series.label",
+                        org.hamcrest.Matchers.contains("1 min", "5 min", "15 min", "cores"))
+                .body("now.uptime", is(864000.0f))
+                .body("now.filesystems.mountpoint", org.hamcrest.Matchers.contains("/", "/data"))
+                .body("now.filesystems[1].avail", is(1.4E11f));
+        given().get("/api/t/acme/i/beta/host-metrics").then().statusCode(404);
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void theProjectsTableGetsTheCurrentUsageOfKnownProjects() {
+        given().get("/api/t/acme/i/alpha/resources").then().statusCode(200)
+                .body("context", is("default"))
+                .body("projects.keySet()", org.hamcrest.Matchers.containsInAnyOrder("docs-site", "shop-web"))
+                .body("projects.shop-web.cpu", is(0.31f))
+                .body("projects.shop-web.memory", is(2.5E8f))
+                // the instance's sum, without old-thing, which doco-cd does not run
+                .body("total.cpu", is(0.32f))
+                .body("total.memory", is(2.7E8f));
+        given().get("/api/t/acme/i/beta/resources").then().statusCode(200)
+                .body("projects.size()", is(0))
+                .body("total", org.hamcrest.Matchers.nullValue());
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void theInstanceChartsItsContainersByProject() {
+        given().get("/api/t/acme/i/alpha").then().statusCode(200)
+                .body("instance.containerMetrics", is(true));
+        given().get("/api/t/acme/i/beta").then().statusCode(200)
+                .body("instance.containerMetrics", is(false));
+        given().get("/api/t/acme/i/alpha/container-metrics?range=1h").then().statusCode(200)
+                .body("range", is("1h"))
+                .body("charts.id", org.hamcrest.Matchers.contains("cpu", "memory", "network"))
+                .body("charts.findAll { it.error != null }", org.hamcrest.Matchers.empty())
+                .body("charts[0].series.label", org.hamcrest.Matchers.containsInAnyOrder("shop-web", "docs-site"))
+                .body("charts[1].series.label", org.hamcrest.Matchers.containsInAnyOrder("shop-web", "docs-site"))
+                .body("charts[2].series.label", org.hamcrest.Matchers.contains("received", "sent"))
+                .body("charts[0].queries[0]", org.hamcrest.Matchers.containsString(
+                        "container_label_com_docker_compose_project!=\"\""));
+        given().get("/api/t/acme/i/alpha/container-metrics?range=2y").then().statusCode(400);
+        given().get("/api/t/acme/i/beta/container-metrics").then().statusCode(404);
+    }
+
+    @Test
+    @TestSecurity(user = "ops", roles = "shop-ops")
+    void restrictedTenantsChartOnlyTheContainersOfTheirProjects() {
+        given().get("/api/t/shop-team/i/alpha/container-metrics").then().statusCode(200)
+                .body("charts[0].series.label", org.hamcrest.Matchers.contains("shop-web"))
+                .body("charts[0].queries[0]", org.hamcrest.Matchers.containsString(
+                        "container_label_com_docker_compose_project=~\"shop-web\""));
+        given().get("/api/t/shop-team/i/alpha/resources").then().statusCode(200)
+                .body("projects.keySet()", org.hamcrest.Matchers.contains("shop-web"))
+                .body("total.cpu", is(0.31f));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
     void alertsShowOnTheirProjectAndHostAlertsOnTheInstance() {
         given().get("/api/t/acme/i/alpha").then().statusCode(200)
                 .body("alerts.configured", is(true))

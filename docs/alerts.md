@@ -20,6 +20,8 @@ dashboard:
 For the single instance from the environment: `DOCO_CD_PROMETHEUS_URL` and
 `DOCO_CD_PROMETHEUS_LABELS=host=prod-docker-1` (several as `name=value,name=value`).
 
+The same connection gives the container and host charts; see [Metrics](metrics.md).
+
 ## Which alerts belong where
 
 | Alert labels | Shown |

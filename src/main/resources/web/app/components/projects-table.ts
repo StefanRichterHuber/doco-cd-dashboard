@@ -1,15 +1,16 @@
 // Compose projects of an instance with their state, source and actions.
 import { LitElement, css, html, nothing } from 'lit';
 import { projectBadge, shared } from './shared';
-import type { Alert, Annotation, Can, LinkAnnotation, Project } from '../api';
+import type { Alert, Annotation, Can, LinkAnnotation, Project, Resources } from '../api';
 import { alertsBadge } from './alerts-list';
-import { sha } from '../format';
+import { bytes, percent, sha } from '../format';
 import { deleteProject, projectAction } from './actions';
 
 export class ProjectsTable extends LitElement {
   static properties = {
     projects: { attribute: false },
     alerts: { attribute: false },
+    resources: { attribute: false },
     can: { attribute: false },
     tenant: {},
     instance: {},
@@ -19,6 +20,8 @@ export class ProjectsTable extends LitElement {
   declare projects: Project[];
   /** Alerts per project name. */
   declare alerts: Record<string, Alert[]>;
+  /** Current CPU and memory per project of one context (from Prometheus); no columns when null or empty. */
+  declare resources: Resources | null;
   declare can: Can;
   declare tenant: string;
   declare instance: string;
@@ -28,6 +31,7 @@ export class ProjectsTable extends LitElement {
     super();
     this.projects = [];
     this.alerts = {};
+    this.resources = null;
     this.filter = '';
   }
 
@@ -39,6 +43,28 @@ export class ProjectsTable extends LitElement {
       }
     `,
   ];
+
+  /** CPU and memory cells of a project; empty for projects of another context or without series. */
+  private usage(p: Project) {
+    const u = this.resources?.context === p.context ? this.resources.projects[p.name] : undefined;
+    return html`<td class="right num">${u?.cpu != null ? percent(u.cpu) : ''}</td>
+      <td class="right num">${u?.memory != null ? bytes(u.memory) : ''}</td>`;
+  }
+
+  /** " · CPU 34 % · Memory 270 MB": the sum over the rows shown, when Prometheus has their containers. */
+  private totals(rows: Project[]) {
+    const r = this.resources;
+    const usages = rows.filter((p) => p.context === r?.context).map((p) => r!.projects[p.name]).filter((u) => u);
+    const sum = (k: 'cpu' | 'memory') =>
+      usages.some((u) => u[k] != null) ? usages.reduce((a, u) => a + (u[k] ?? 0), 0) : null;
+    const cpu = sum('cpu');
+    const memory = sum('memory');
+    if (cpu == null && memory == null) return nothing;
+    return html` · <span title="All containers of these projects now; CPU 100 % = one core"
+      >${[cpu != null ? `CPU ${percent(cpu)}` : '', memory != null ? `Memory ${bytes(memory)}` : '']
+        .filter((x) => x)
+        .join(' · ')}</span>`;
+  }
 
   /** The link a project-wide annotation derived from the given label, e.g. the repository's web page. */
   private link(p: Project, label: string, icon: string): LinkAnnotation | undefined {
@@ -83,6 +109,7 @@ export class ProjectsTable extends LitElement {
 
   render() {
     const multiContext = new Set(this.projects.map((p) => p.context)).size > 1;
+    const usage = this.resources != null && Object.keys(this.resources.projects).length > 0;
     const f = this.filter.toLowerCase();
     const rows = this.projects.filter(
       (p) => !f || p.name.toLowerCase().includes(f) || (p.repository ?? '').toLowerCase().includes(f),
@@ -93,7 +120,7 @@ export class ProjectsTable extends LitElement {
           @input=${(e: Event) => (this.filter = (e.target as any).value ?? '')}>
           <wa-icon slot="start" name="magnifying-glass"></wa-icon>
         </wa-input>
-        <span class="muted small">${rows.length} projects</span>
+        <span class="muted small">${rows.length} ${rows.length === 1 ? 'project' : 'projects'}${this.totals(rows)}</span>
       </div>
       ${rows.length === 0
         ? html`<div class="empty">No Compose projects.</div>`
@@ -106,6 +133,7 @@ export class ProjectsTable extends LitElement {
               <th>Revision</th>
               <th>Links</th>
               <th class="right">Containers</th>
+              ${usage ? html`<th class="right" title="CPU now, 100 % = one core">CPU</th><th class="right">Memory</th>` : nothing}
               ${this.can.operate ? html`<th class="right">Actions</th>` : nothing}
             </tr></thead>
             <tbody>
@@ -122,6 +150,7 @@ export class ProjectsTable extends LitElement {
                   <td class="mono" title=${p.revision ?? ''}>${this.revision(p)}</td>
                   <td><dcd-annotations compact max="3" .annotations=${this.summary(p)}></dcd-annotations></td>
                   <td class="right num">${p.containers.length}</td>
+                  ${usage ? this.usage(p) : nothing}
                   ${this.can.operate
                     ? html`<td class="right">
                         <wa-dropdown placement="bottom-end" @wa-select=${(e: CustomEvent) => this.act(p, e.detail.item.value)}>
