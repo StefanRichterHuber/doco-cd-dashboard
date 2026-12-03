@@ -1,0 +1,112 @@
+# doco-cd dashboard, quick start: no login, no configuration file. For a network you trust.
+#
+#   1. Fill in DOCO_CD_URL and DOCO_CD_API_KEY below.
+#   2. docker compose -f compose.quickstart.yaml up -d
+#   3. Open http://<this host>:8080
+#
+# The two services marked "optional: logs" collect the container logs of this Docker host for the Logs card. Run
+# this file on the host doco-cd deploys to, or remove both services and DOCO_CD_LOGS_URL.
+# Needs Docker Compose v2.23 or newer (inline configs). For logins with OpenID Connect, see the README.
+name: doco-cd-dashboard
+
+services:
+  dashboard:
+    image: ghcr.io/stefanrichterhuber/doco-cd-dashboard:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # doco-cd's HTTP port (HTTP_PORT), as this container reaches it
+      DOCO_CD_URL: http://192.168.1.10:8090
+      # A key from doco-cd's API_KEYS. Role inspect is enough to look; write to start, stop and deploy.
+      DOCO_CD_API_KEY: change-me
+      # No login: everyone who reaches port 8080 is a viewer (read-only). Also sets the defaults for plain HTTP
+      # without a reverse proxy.
+      DASHBOARD_AUTH_MODE: none
+      # DASHBOARD_AUTH_ANONYMOUS_ROLE: operator   # everyone may also start, stop, restart and deploy
+      # Optional: charts from doco-cd's metrics port
+      # DOCO_CD_METRICS_URL: http://192.168.1.10:9120/metrics
+      # Optional: logs
+      DOCO_CD_LOGS_URL: http://victorialogs:9428
+
+  # Optional: logs. Stores the container logs of this host, 14 days.
+  victorialogs:
+    image: victoriametrics/victoria-logs:v1.55.0
+    restart: unless-stopped
+    command: ["-storageDataPath=/vlogs", "-retentionPeriod=14d"]
+    volumes:
+      - vlogs:/vlogs
+    # ports: ["9428:9428"]   # VictoriaLogs' web UI at /select/vmui/; it has no login of its own
+
+  # Optional: logs. Reads the logs of all containers on this host and ships them to VictoriaLogs.
+  vector:
+    image: timberio/vector:0.63.0-distroless-libc
+    restart: unless-stopped
+    command: ["--config", "/etc/vector/vector.yaml"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    configs:
+      - source: vector
+        target: /etc/vector/vector.yaml
+    depends_on:
+      - victorialogs
+
+configs:
+  vector:
+    # The fields the dashboard expects (docs/logs.md). host must match DOCO_CD_LOGS_HOST (default "docker").
+    content: |
+      data_dir: /var/lib/vector
+      api:
+        enabled: false
+      sources:
+        docker:
+          type: docker_logs
+      transforms:
+        shaped:
+          type: remap
+          inputs: [docker]
+          source: |
+            .host = "docker"
+            .project = string(.label."com.docker.compose.project") ?? "none"
+            .service = string(.label."com.docker.compose.service") ?? string(.container_name) ?? "unknown"
+            .container = del(.container_name)
+            del(.label)
+            del(.container_created_at)
+            del(.source_type)
+            head = truncate(string(.message) ?? "", 300)
+            lvl = ""
+            m, err = parse_regex(head, r'(?i)(?:^|[\s{,"])(?:level|lvl|severity)"?\s*[=:]\s*"?(?P<l>[a-z]+)')
+            if err == null {
+              lvl = downcase(string(m.l) ?? "")
+            } else {
+              m, err = parse_regex(head, r'\b(?P<l>TRACE|DEBUG|INFO|NOTICE|WARN|WARNING|ERROR|ERR|FATAL|CRIT|CRITICAL|PANIC)\b')
+              if err == null {
+                lvl = downcase(string(m.l) ?? "")
+              }
+            }
+            .level = if includes(["error", "err", "fatal", "crit", "critical", "panic"], lvl) {
+              "error"
+            } else if includes(["warn", "warning"], lvl) {
+              "warn"
+            } else if includes(["info", "notice"], lvl) {
+              "info"
+            } else if includes(["debug", "trace"], lvl) {
+              "debug"
+            } else {
+              "unknown"
+            }
+      sinks:
+        victorialogs:
+          type: elasticsearch
+          inputs: [shaped]
+          endpoints: ["http://victorialogs:9428/insert/elasticsearch/"]
+          api_version: v8
+          healthcheck:
+            enabled: false
+          query:
+            _msg_field: message
+            _time_field: timestamp
+            _stream_fields: host,project,service
+
+volumes:
+  vlogs:

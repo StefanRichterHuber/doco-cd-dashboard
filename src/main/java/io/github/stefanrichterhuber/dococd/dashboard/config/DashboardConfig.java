@@ -8,6 +8,7 @@ import java.util.Optional;
 
 import io.smallrye.config.ConfigMapping;
 import io.smallrye.config.WithDefault;
+import io.smallrye.config.WithName;
 
 /**
  * The dashboard's own configuration: the doco-cd instances it talks to, the Git repositories they deploy, and the
@@ -33,11 +34,119 @@ public interface DashboardConfig {
 
     Map<String, Instance> instances();
 
+    /**
+     * A single doco-cd instance from environment variables (DOCO_CD_URL, DOCO_CD_API_KEY, ...; see
+     * application.properties), so that a deployment needs no configuration file. Added as instance "doco-cd".
+     */
+    DocoCd docoCd();
+
+    /** How users log in. */
+    Auth auth();
+
     Map<String, Repository> repositories();
 
     Map<String, Tenant> tenants();
 
     Health health();
+
+    Annotations annotations();
+
+    /**
+     * The dashboard's address as users open it, e.g. https://dashboard.example.com. Only for links that leave the
+     * browser, such as the project link in an issue.
+     */
+    Optional<String> publicUrl();
+
+    /** Issue templates for the issues the dashboard opens in a project's repository. */
+    Issues issues();
+
+    /** Reactions to alerts that Alertmanager sends to /hooks/alertmanager. */
+    Reactions reactions();
+
+    interface Reactions {
+        /** Off by default; tenants must allow them too (tenants.&lt;id&gt;.reactions). */
+        @WithDefault("false")
+        boolean enabled();
+
+        /** The bearer token Alertmanager sends. Required when enabled; mutually exclusive with tokenFile. */
+        Optional<String> token();
+
+        Optional<Path> tokenFile();
+
+        /** Only log and answer what would happen. */
+        @WithDefault("false")
+        boolean dryRun();
+
+        /** How long the same reaction of a service waits before it runs again. */
+        @WithDefault("30m")
+        Duration cooldown();
+
+        /** At most this many reactions per hour, over all projects. */
+        @WithDefault("20")
+        int maxPerHour();
+    }
+
+    interface Issues {
+        /**
+         * Qute templates by name (name: file). A built-in template named default is always there; a file named
+         * default replaces it.
+         */
+        Map<String, Path> templates();
+
+        /**
+         * Which template an issue type uses: logs, alert, or alert:&lt;alert name&gt; (wins over alert). Types not
+         * listed use default.
+         */
+        @WithName("by-type")
+        Map<String, String> byType();
+    }
+
+    interface Auth {
+        /** oidc: everyone logs in through the OpenID Connect provider. none: no login at all (trusted networks). */
+        @WithDefault("oidc")
+        AuthMode mode();
+
+        /** With mode none: the role everyone gets in every tenant. Viewer when missing. */
+        Optional<AnonymousRole> anonymousRole();
+    }
+
+    enum AuthMode {
+        OIDC,
+        NONE
+    }
+
+    enum AnonymousRole {
+        VIEWER,
+        OPERATOR,
+        ADMIN
+    }
+
+    /** The single instance from the environment; every value is optional, the instance exists when url is set. */
+    interface DocoCd {
+        Optional<String> url();
+
+        Optional<String> apiKey();
+
+        Optional<String> metricsUrl();
+
+        Optional<String> publishedHost();
+
+        Optional<String> logsUrl();
+
+        @WithDefault("docker")
+        String logsHost();
+
+        Optional<String> prometheusUrl();
+
+        /** Labels that mark the instance's series and alerts: name=value pairs separated by commas. */
+        Optional<String> prometheusLabels();
+    }
+
+    /** What the dashboard shows from container labels and ports (links, badges, job schedules). */
+    interface Annotations {
+        /** Ids of annotation providers to switch off, e.g. [traefik, ports]. */
+        Optional<List<String>> disabled();
+    }
 
     /** A doco-cd instance, reached through its REST API. */
     interface Instance {
@@ -56,8 +165,17 @@ public interface DashboardConfig {
         /** Prometheus endpoint of doco-cd's METRICS_PORT, e.g. http://doco-cd:9120/metrics. Optional. */
         Optional<String> metricsUrl();
 
+        /**
+         * Host name or IP under which ports published on this instance's host are reached from the browser, for the
+         * port links. Defaults to the host of url, unless that is a Docker service name without a dot (e.g. doco-cd).
+         */
+        Optional<String> publishedHost();
+
         /** Where the container logs of this instance's host are stored (VictoriaLogs). Optional. */
         Optional<Logs> logs();
+
+        /** A Prometheus-compatible API with this host's alerts (and later its container metrics). Optional. */
+        Optional<Prometheus> prometheus();
 
         /** Docker contexts to query on this instance. */
         @WithDefault("default")
@@ -88,6 +206,18 @@ public interface DashboardConfig {
 
         /** Value of the host field for this instance's host (its default Docker context). */
         String host();
+    }
+
+    /**
+     * A Prometheus-compatible API (Prometheus, VictoriaMetrics with vmalert, Mimir, Thanos): alerts from
+     * /api/v1/alerts. Shared by several instances, labels tell which series and alerts belong to this one.
+     */
+    interface Prometheus {
+        /** Base URL, e.g. http://prometheus:9090. */
+        String url();
+
+        /** Label values every series and alert of this instance's host has, e.g. host: fileserver. */
+        Map<String, String> labels();
     }
 
     enum SwarmMode {
@@ -121,6 +251,42 @@ public interface DashboardConfig {
         Optional<List<String>> instances();
 
         RepositoryAuth auth();
+
+        /** Opening issues in this repository (from the UI and on alerts). Off when missing. */
+        Optional<RepositoryIssues> issues();
+    }
+
+    /** How the dashboard opens issues in a repository: the Git host's API and a token that may write issues. */
+    interface RepositoryIssues {
+        /** gitea (also Forgejo), github or gitlab. Derived for github.com and gitlab.com. */
+        Optional<IssueHost> type();
+
+        /**
+         * Base URL of the host's API. Derived from the clone URL: https://host/api/v1 (Gitea), https://api.github.com
+         * or https://host/api/v3 (GitHub Enterprise), https://host/api/v4 (GitLab).
+         */
+        Optional<String> apiUrl();
+
+        /** The repository's path on the host (owner/name, GitLab: group/subgroup/name). From the clone URL. */
+        Optional<String> path();
+
+        /**
+         * Token allowed to read and write issues (Gitea: write:issue and read:user; GitHub: Issues read and write;
+         * GitLab: api). Separate from auth.token, which only reads. Mutually exclusive with tokenFile.
+         */
+        Optional<String> token();
+
+        Optional<Path> tokenFile();
+
+        /** Template per issue type for this repository, wins over dashboard.issues.by-type. */
+        @WithName("by-type")
+        Map<String, String> byType();
+    }
+
+    enum IssueHost {
+        GITEA,
+        GITHUB,
+        GITLAB
     }
 
     /** Credentials the dashboard uses to read a private repository (health check, current revision). */
@@ -151,7 +317,15 @@ public interface DashboardConfig {
          */
         Optional<List<String>> repositories();
 
+        /** Required with auth.mode oidc; ignored without login. */
         Roles roles();
+
+        /**
+         * Whether alerts may start the reactions declared in this tenant's projects (doco-cd-dashboard.on-alert.*
+         * labels). Needs dashboard.reactions.enabled too.
+         */
+        @WithDefault("false")
+        boolean reactions();
     }
 
     /** OIDC groups (or roles) per dashboard role. The highest role of a user wins. */

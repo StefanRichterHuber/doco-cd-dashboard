@@ -1,11 +1,15 @@
 // Registers all custom elements of the dashboard.
 import './shared';
 import './status-badge';
+import './annotations/annotations';
 import './confirm-dialog';
 import './section-error';
 import './bar-chart';
 import './activity-heatmap';
 import './kpi-tiles';
+import './alerts-list';
+import './issue-dialog';
+import './issues-card';
 import './run-table';
 import './instance-card';
 import './projects-table';

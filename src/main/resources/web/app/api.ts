@@ -56,6 +56,66 @@ export interface SyncWindowReport {
   windows?: SyncWindow[];
 }
 
+/** A published port of a container or Swarm service. */
+export interface PortBinding {
+  /** The bound host address; empty for all addresses. */
+  hostIp: string;
+  published: number;
+  target: number;
+  protocol: string;
+}
+
+interface AnnotationBase {
+  /** PROJECT: shown once for the whole project (e.g. its repository). */
+  scope: 'CONTAINER' | 'PROJECT';
+  /** The label names it was derived from: the label table shows it next to them. */
+  labels: string[];
+  /** Also shown in the projects list. */
+  summary: boolean;
+}
+
+/** An absolute http(s) URL (checked by the server). */
+export interface LinkAnnotation extends AnnotationBase {
+  kind: 'link';
+  icon?: string;
+  text: string;
+  url: string;
+  title?: string;
+}
+
+export interface BadgeAnnotation extends AnnotationBase {
+  kind: 'badge';
+  variant: 'brand' | 'success' | 'warning' | 'danger' | 'neutral';
+  text: string;
+  title?: string;
+}
+
+export interface TextAnnotation extends AnnotationBase {
+  kind: 'text';
+  icon?: string;
+  text: string;
+  title?: string;
+}
+
+/** The schedule of a doco-cd scheduled job container. */
+export interface ScheduleAnnotation extends AnnotationBase {
+  kind: 'schedule';
+  cron: string;
+  description?: string;
+  nextRunAt?: string;
+  lastRunAt?: string;
+  lastStatus?: string;
+  timeout?: string;
+  notifyOn?: string;
+  error?: string;
+}
+
+/**
+ * What the server's annotation providers derived from labels and ports. Each kind has its own element
+ * (components/annotations); a kind the browser does not know is shown as plain text.
+ */
+export type Annotation = LinkAnnotation | BadgeAnnotation | TextAnnotation | ScheduleAnnotation;
+
 export interface Container {
   id?: string;
   name: string;
@@ -69,6 +129,9 @@ export interface Container {
   labels?: Record<string, string>;
   /** A doco-cd scheduled job container: meant to exit between runs. */
   job: boolean;
+  /** Published ports (not the ones only exposed). */
+  ports?: PortBinding[];
+  annotations?: Annotation[];
 }
 
 export interface Project {
@@ -83,6 +146,8 @@ export interface Project {
   deployment?: string;
   deployedAt?: string;
   containers: Container[];
+  /** Project-wide annotations, such as links to the repository and the deployed commit. */
+  annotations?: Annotation[];
   /** From the containers; scheduled job containers only count when their last run failed. */
   state: 'RUNNING' | 'IDLE' | 'DEGRADED' | 'STOPPED' | 'UNKNOWN';
   services: number;
@@ -103,6 +168,8 @@ export interface StackService {
   updateState?: string;
   updateMessage?: string;
   labels: Record<string, string>;
+  ports?: PortBinding[];
+  annotations?: Annotation[];
 }
 
 export type ConnectionState = 'UP' | 'DEGRADED' | 'DOWN' | 'UNKNOWN';
@@ -217,6 +284,34 @@ export interface InstanceView {
   jobs: Section<ScheduledJob[]>;
   syncWindows: Section<SyncWindowReport>;
   runs: Section<Run[]>;
+  alerts: InstanceAlerts;
+}
+
+/** A firing or pending alert of the instance's Prometheus; project and service come from its labels. */
+export interface Alert {
+  name: string;
+  state: 'firing' | 'pending';
+  severity?: string;
+  summary?: string;
+  description?: string;
+  activeAt?: string;
+  project?: string;
+  service?: string;
+  labels: Record<string, string>;
+}
+
+/** configured: whether the instance has a Prometheus connection; host: alerts not about a project of the tenant. */
+export interface InstanceAlerts {
+  configured: boolean;
+  error?: string;
+  host: Alert[];
+  projects: Record<string, Alert[]>;
+}
+
+export interface ProjectAlerts {
+  configured: boolean;
+  error?: string;
+  alerts: Alert[];
 }
 
 export interface ProjectView {
@@ -229,6 +324,80 @@ export interface ProjectView {
   runs: RunRow[];
   /** Whether the instance has a log store for this project (the Logs card). */
   logs: boolean;
+  alerts: ProjectAlerts;
+  /** Whether the project's repository has issues configured. */
+  issues: boolean;
+}
+
+/** One finding of an issue: an error (by its signature) or an alert's start. */
+export interface Finding {
+  hash: string;
+  kind: 'error' | 'alert';
+  service?: string;
+  text: string;
+  example?: string;
+  count: number;
+  lastSeen?: string;
+}
+
+export interface IssueRow {
+  number: number;
+  title: string;
+  open: boolean;
+  url: string;
+  /** logs or alert:<name> */
+  type: string;
+  updatedAt?: string;
+}
+
+export interface IssueList {
+  configured: boolean;
+  repository?: string;
+  issuesPage?: string;
+  issues: IssueRow[];
+  error?: string;
+}
+
+/** What an issue is about: the Logs card's window, or an alert. */
+export interface IssueRequest {
+  type: 'logs' | 'alert';
+  context?: string;
+  alert?: string;
+  service?: string;
+  range?: string;
+  end?: string;
+  q?: string;
+  template?: string;
+  title?: string;
+  body?: string;
+  comment?: string;
+  labels?: string[];
+  assignees?: string[];
+  appendTo?: number;
+}
+
+export interface IssuePreview {
+  type: string;
+  key: string;
+  template: string;
+  templates: string[];
+  title: string;
+  body: string;
+  comment: string;
+  labels: string[];
+  assignees: string[];
+  findings: Finding[];
+  /** How many findings the existing issue does not report yet (all without one). */
+  fresh: number;
+  existing?: IssueRow;
+  repository: string;
+  logsError?: string;
+}
+
+export interface IssueResult {
+  number: number;
+  url: string;
+  action: 'created' | 'commented' | 'reopened';
 }
 
 export interface LogLine {
@@ -248,6 +417,27 @@ export interface LogPage {
   to: string;
   lines: LogLine[];
   truncated: boolean;
+  error?: string;
+}
+
+/** A deployment of a project: from a doco-cd run, or the deployment label of its containers. */
+export interface Deploy {
+  at: string;
+  status?: string;
+  revision?: string;
+  trigger?: string;
+  source: 'run' | 'label';
+}
+
+/** Lines per level over time: columns are the bucket starts, levels one count per column. */
+export interface LogHistogram {
+  from: string;
+  to: string;
+  step: string;
+  columns: string[];
+  levels: Record<string, number[]>;
+  deploys: Deploy[];
+  query: string;
   error?: string;
 }
 
@@ -310,6 +500,8 @@ export interface ConnectionRow {
   name: string;
   url: string;
   connection: Connection;
+  /** The Prometheus connection for alerts; up is missing before the first check. */
+  prometheus?: { url: string; up?: boolean; error?: string; checkedAt?: string };
 }
 
 export interface Connections {
@@ -376,17 +568,32 @@ function csrfToken(): string {
   return document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 }
 
-async function request<T>(method: string, path: string): Promise<T> {
+/**
+ * Marks a request as made by JavaScript. Without it, Quarkus answers a request after the login session ended with a
+ * redirect to the identity provider, which fetch() cannot follow (another origin); with it, the answer is 499.
+ */
+const JAVASCRIPT = { 'X-Requested-With': 'JavaScript' };
+
+function sessionEnded(status: number): boolean {
+  if (status !== 499 && status !== 401) return false;
+  // reload: a page request goes through the identity provider's login and comes back here
+  window.location.reload();
+  return true;
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
     method,
-    headers: { Accept: 'application/json', ...(method === 'GET' ? {} : { 'X-CSRF-TOKEN': csrfToken() }) },
+    headers: {
+      Accept: 'application/json',
+      ...JAVASCRIPT,
+      ...(method === 'GET' ? {} : { 'X-CSRF-TOKEN': csrfToken() }),
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
     credentials: 'same-origin',
   });
-  if (response.status === 499 || response.status === 401) {
-    // the login session ended: reload, which goes through the login of the identity provider
-    window.location.reload();
-    throw new ApiError('Session expired', response.status);
-  }
+  if (sessionEnded(response.status)) throw new ApiError('Session expired', response.status);
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
     let permission: string | undefined;
@@ -403,7 +610,22 @@ async function request<T>(method: string, path: string): Promise<T> {
 }
 
 export const get = <T>(path: string) => request<T>('GET', path);
+
+/**
+ * After an EventSource failed: reloads the page when the login session has ended (an EventSource cannot send the
+ * header that turns the login redirect into a 499). True when the session is still valid.
+ */
+export async function sessionValid(): Promise<boolean> {
+  try {
+    const response = await fetch('api/me', { headers: { Accept: 'application/json', ...JAVASCRIPT }, credentials: 'same-origin' });
+    return !sessionEnded(response.status);
+  } catch {
+    return true; // the server is unreachable: not a question of the session
+  }
+}
 export const post = <T = ActionResult>(path: string) => request<T>('POST', path);
+/** POST with a JSON body. */
+export const send = <T>(path: string, body: unknown) => request<T>('POST', path, body);
 export const del = <T = ActionResult>(path: string) => request<T>('DELETE', path);
 
 /** Query string from the defined values. */

@@ -1,0 +1,23 @@
+{
+  "name": "gitea-comment",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPathPattern": "/gitea/api/v1/repos/acme/shop/issues/[0-9]+/comments",
+    "headers": {
+      "Authorization": {
+        "equalTo": "token issue-token"
+      }
+    }
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "id": 100,
+      "body": "comment"
+    }
+  }
+}

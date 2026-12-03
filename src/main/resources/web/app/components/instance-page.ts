@@ -5,6 +5,7 @@ import { shared } from './shared';
 import type { InstanceView } from '../api';
 import type { LiveEvent } from '../live';
 import { compact as compactMirrors } from './actions';
+import { alertsVariant } from './alerts-list';
 
 export class InstancePage extends LiveElement<InstanceView> {
   static properties = { instance: {}, tab: { state: true } };
@@ -69,6 +70,14 @@ export class InstancePage extends LiveElement<InstanceView> {
       </div>
       ${c.state !== 'UP' && c.message ? html`<wa-callout variant=${c.state === 'DOWN' ? 'danger' : 'warning'}>${c.message}</wa-callout>` : nothing}
       ${this.error ? html`<wa-callout variant="warning">Could not refresh: ${this.error}</wa-callout>` : nothing}
+      ${d.alerts.error ? html`<wa-callout variant="warning">Alerts unknown: ${d.alerts.error}</wa-callout>` : nothing}
+      ${d.alerts.host.length
+        ? html`<wa-callout variant=${alertsVariant(d.alerts.host)}>
+            <wa-icon slot="icon" name="bell"></wa-icon>
+            <strong>${d.alerts.host.length} ${d.alerts.host.length === 1 ? 'alert' : 'alerts'} of the host</strong>
+            <dcd-alerts show-project .alerts=${d.alerts.host} style="margin-top: var(--wa-space-s)"></dcd-alerts>
+          </wa-callout>`
+        : nothing}
       <wa-tab-group active=${this.tab} @wa-tab-show=${this.showTab}>
         <wa-tab slot="nav" panel="projects">Projects${count(d.projects.data)}</wa-tab>
         ${i.swarm ? html`<wa-tab slot="nav" panel="stacks">Stacks</wa-tab>` : nothing}
@@ -79,7 +88,7 @@ export class InstancePage extends LiveElement<InstanceView> {
 
         <wa-tab-panel name="projects">
           <dcd-section-error .section=${d.projects}></dcd-section-error>
-          <dcd-projects-table .projects=${d.projects.data ?? []} .can=${d.can} tenant=${this.tenant} instance=${i.id}></dcd-projects-table>
+          <dcd-projects-table .projects=${d.projects.data ?? []} .alerts=${d.alerts.projects} .can=${d.can} tenant=${this.tenant} instance=${i.id}></dcd-projects-table>
         </wa-tab-panel>
         ${i.swarm
           ? html`<wa-tab-panel name="stacks">

@@ -1,0 +1,89 @@
+{
+  "name": "gitea-issues",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/gitea/api/v1/repos/acme/shop/issues",
+    "headers": {
+      "Authorization": {
+        "equalTo": "token issue-token"
+      }
+    },
+    "queryParameters": {
+      "created_by": {
+        "equalTo": "dashboard-bot"
+      },
+      "state": {
+        "equalTo": "all"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": [
+      {
+        "number": 12,
+        "title": "[shop-web] 3 error lines on Alpha",
+        "state": "open",
+        "body": "Errors.\n\n<!-- doco-cd-dashboard:state {\"v\":1,\"key\":\"alpha/shop-web/logs\",\"seen\":[\"9f4532fbcac2\"],\"at\":\"2026-12-01T10:00:00Z\"} -->",
+        "html_url": "https://git.example.com/acme/shop/issues/12",
+        "user": {
+          "login": "dashboard-bot"
+        },
+        "created_at": "2026-12-01T10:00:00Z",
+        "updated_at": "2026-12-02T10:00:00Z"
+      },
+      {
+        "number": 9,
+        "title": "[shop-web] LogErrorsSustained",
+        "state": "closed",
+        "body": "Alert.\n\n<!-- doco-cd-dashboard:state {\"v\":1,\"key\":\"alpha/shop-web/alert:LogErrorsSustained\",\"seen\":[],\"at\":\"2026-12-01T10:00:00Z\"} -->",
+        "html_url": "https://git.example.com/acme/shop/issues/9",
+        "user": {
+          "login": "dashboard-bot"
+        },
+        "created_at": "2026-12-01T10:00:00Z",
+        "updated_at": "2026-12-02T10:00:00Z"
+      },
+      {
+        "number": 8,
+        "title": "Broken marker",
+        "state": "open",
+        "body": "x <!-- doco-cd-dashboard:state {not json -->",
+        "html_url": "https://git.example.com/acme/shop/issues/8",
+        "user": {
+          "login": "dashboard-bot"
+        },
+        "created_at": "2026-12-01T10:00:00Z",
+        "updated_at": "2026-12-02T10:00:00Z"
+      },
+      {
+        "number": 5,
+        "title": "Written by a person",
+        "state": "open",
+        "body": "a person <!-- doco-cd-dashboard:state {\"v\":1,\"key\":\"alpha/shop-web/logs\",\"seen\":[],\"at\":\"2026-12-01T10:00:00Z\"} -->",
+        "html_url": "https://git.example.com/acme/shop/issues/5",
+        "user": {
+          "login": "alice"
+        },
+        "created_at": "2026-12-01T10:00:00Z",
+        "updated_at": "2026-12-02T10:00:00Z"
+      },
+      {
+        "number": 3,
+        "title": "[docs-site] errors",
+        "state": "open",
+        "body": "<!-- doco-cd-dashboard:state {\"v\":1,\"key\":\"alpha/docs-site/logs\",\"seen\":[],\"at\":\"2026-12-01T10:00:00Z\"} -->",
+        "html_url": "https://git.example.com/acme/shop/issues/3",
+        "user": {
+          "login": "dashboard-bot"
+        },
+        "created_at": "2026-12-01T10:00:00Z",
+        "updated_at": "2026-12-02T10:00:00Z"
+      }
+    ]
+  }
+}

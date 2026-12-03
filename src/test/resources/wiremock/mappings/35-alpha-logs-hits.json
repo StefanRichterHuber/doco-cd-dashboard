@@ -1,0 +1,23 @@
+{
+  "name": "alpha-logs-hits",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-logs/select/logsql/hits",
+    "queryParameters": {
+      "query": {
+        "contains": "host:=\"alpha-host\" project:=\"shop-web\""
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"hits\": [{\"fields\": {\"level\": \"error\"}, \"timestamps\": [\"{{now offset='-20 minutes'}}\", \"{{now offset='-1 minutes'}}\"], \"values\": [4, 1], \"total\": 5}, {\"fields\": {\"level\": \"info\"}, \"timestamps\": [\"{{now offset='-3 hours'}}\", \"{{now offset='-50 minutes'}}\", \"{{now offset='-3 minutes'}}\"], \"values\": [99, 30, 12], \"total\": 141}, {\"fields\": {\"level\": \"\"}, \"timestamps\": [\"{{now offset='-10 minutes'}}\"], \"values\": [2], \"total\": 2}]}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

@@ -7,6 +7,16 @@ dashboard:
   metrics-retention: 24h
   # OIDC groups that are admin in every tenant and may see the Connections page.
   admin-groups: [platform-admins]
+  # Login. Default: OpenID Connect (see README). none: no login at all, everyone has anonymous-role in every
+  # tenant; only for networks you trust (docs/configuration.md, "Without login").
+  # auth:
+  #   mode: none
+  #   anonymous-role: viewer
+  # The dashboard's address, for the project link in issues (docs/reactions.md).
+  # public-url: https://dashboard.example.com
+  # Links and facts derived from labels and ports (docs/annotations.md); turn providers off by id.
+  # annotations:
+  #   disabled: [watchtower]
 
   # ---- doco-cd instances ----
   instances:
@@ -14,19 +24,27 @@ dashboard:
       name: Production
       # doco-cd's HTTP_PORT (the one that serves webhooks and /v1/api), without /v1
       url: https://cd.example.com
-      # A key from doco-cd's API_KEYS. Its role caps what anyone can do through the dashboard (see README).
+      # A key from doco-cd's API_KEYS. Its role caps what anyone can do through the dashboard (docs/configuration.md).
       api-key: ${DOCO_PROD_API_KEY}
       # Optional: doco-cd's METRICS_PORT; enables the Metrics tab and the version display
       metrics-url: http://doco-cd-prod:9120/metrics
-      # Optional: container logs of this host's projects from VictoriaLogs (README, "Logs")
+      # Optional: container logs of this host's projects from VictoriaLogs (docs/logs.md)
       logs:
         url: http://victorialogs:9428
         host: prod-docker-1
+      # Optional: this host's alerts from a Prometheus-compatible API, shown on their projects (docs/alerts.md)
+      prometheus:
+        url: http://prometheus:9090
+        labels:              # label values every alert of this host carries
+          host: prod-docker-1
+      # Optional: where published ports are reachable, for their links. Default: the host of url, none when it is
+      # a single-label name such as http://doco-cd.
+      published-host: docker-1.example.com
     staging:
       name: Staging (Swarm)
       url: https://cd.staging.example.com
       api-key-file: /run/secrets/doco-staging-api-key
-      swarm: auto          # auto | true | false
+      swarm: auto          # auto | true | false; false on hosts that are no Swarm manager
       contexts: [default]  # Docker contexts doco-cd manages on this host
       timeout: 10s         # reading state
       action-timeout: 120s # start, stop, deploy ...
@@ -52,6 +70,10 @@ dashboard:
       auth:
         username: x-access-token  # GitHub: x-access-token, GitLab: oauth2, Gitea/Forgejo: any user name
         token: ${SHOP_GIT_TOKEN}  # or token-file: /run/secrets/shop-git-token
+      # Optional: open issues here, by hand or on alerts (docs/reactions.md). A token that may write issues.
+      issues:
+        type: gitea                       # gitea (also Forgejo), github, gitlab; found for github.com, gitlab.com
+        token: ${SHOP_ISSUE_TOKEN}
     tools:
       url: git@github.com:acme/tools.git  # SSH URLs are listed, but not probed by the dashboard
 
@@ -71,6 +93,21 @@ dashboard:
       repositories: [shop]
       roles:
         operator: [shop-devs]
+      # Alerts may start the reactions declared in this tenant's projects (needs reactions.enabled below)
+      reactions: true
+
+  # ---- Issue templates (docs/reactions.md); "default" is built in ----
+  # issues:
+  #   templates:
+  #     bot-fix: /config/issue-templates/bot-fix.md
+  #   by-type:
+  #     alert:LogCrash: bot-fix
+
+  # ---- Reactions to alerts: Alertmanager posts to /hooks/alertmanager (docs/reactions.md) ----
+  # reactions:
+  #   enabled: true
+  #   token: ${REACTIONS_TOKEN}
+  #   dry-run: true
 
   # ---- Health checks (management port 9000) ----
   health:

@@ -1,6 +1,7 @@
 package io.github.stefanrichterhuber.dococd.dashboard.web;
 
 import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
@@ -14,6 +15,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.metrics.MetricsStore.Metric
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.Connection;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.ProjectRow;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.Section;
+import io.github.stefanrichterhuber.dococd.dashboard.prometheus.PrometheusClient.Alert;
 
 /** What the browser gets: views of the snapshots, narrowed to one tenant. Mirrored by web/app/api.ts. */
 public final class Views {
@@ -24,7 +26,8 @@ public final class Views {
     public record TenantRef(String id, String name, String role) {
     }
 
-    public record Me(String user, boolean globalAdmin, List<TenantRef> tenants) {
+    /** The current user; noLogin: the dashboard runs without login, everyone is "anonymous". */
+    public record Me(String user, boolean globalAdmin, List<TenantRef> tenants, boolean noLogin) {
     }
 
     /** What the user may do in the tenant. */
@@ -65,18 +68,46 @@ public final class Views {
 
     public record InstanceView(TenantRef tenant, Can can, InstanceSummary instance, Section<List<ProjectRow>> projects,
             Section<List<StackService>> stacks, Section<List<ScheduledJob>> jobs,
-            Section<SyncWindowReport> syncWindows, Section<List<Run>> runs) {
+            Section<SyncWindowReport> syncWindows, Section<List<Run>> runs, InstanceAlerts alerts) {
+    }
+
+    /**
+     * Firing and pending alerts of an instance's host (from its Prometheus connection) as the tenant may see them:
+     * host ones (no project, or a project doco-cd does not know; only for tenants without a repository limit) and
+     * those of each visible project. configured: whether the instance has a Prometheus connection at all.
+     */
+    public record InstanceAlerts(boolean configured, String error, List<Alert> host,
+            Map<String, List<Alert>> projects) {
+
+        static final InstanceAlerts NONE = new InstanceAlerts(false, null, List.of(), Map.of());
+    }
+
+    /** The alerts of one project. */
+    public record ProjectAlerts(boolean configured, String error, List<Alert> alerts) {
     }
 
     /** logs: whether the instance has a log store for this project's context (the Logs card). */
     public record ProjectView(TenantRef tenant, Can can, InstanceRef instance, ProjectRow project, boolean live,
-            String error, List<RunRow> runs, boolean logs) {
+            String error, List<RunRow> runs, boolean logs, ProjectAlerts alerts, boolean issues) {
     }
 
     /** Log lines of a project in a time window, oldest first; query is the LogsQL that was run. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record LogPage(String query, String from, String to, List<LogLine> lines, boolean truncated,
             String error) {
+    }
+
+    /**
+     * Lines per level over time for the histogram above the log lines: columns are the bucket starts (oldest first),
+     * levels one count per column; deploys of the project inside the window, as markers.
+     */
+    public record LogHistogram(String from, String to, String step, List<String> columns,
+            Map<String, long[]> levels, List<Deploy> deploys, String query, String error) {
+    }
+
+    /** A deployment of a project: from a doco-cd run, or the deployment label of its containers (source label). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Deploy(String at, String status, String revision, String trigger, String source) {
     }
 
     /** An element of the live log stream: type line (with line), ping, or error (the stream has ended). */
@@ -101,7 +132,15 @@ public final class Views {
     public record Repos(TenantRef tenant, Can can, List<RepoView> repositories) {
     }
 
-    public record ConnectionRow(String id, String name, String url, Connection connection) {
+    public record ConnectionRow(String id, String name, String url, Connection connection, AlertSource prometheus) {
+    }
+
+    /**
+     * The instance's Prometheus connection as of the last refresh: up is null before the first one. No alert counts:
+     * they would tell restricted tenants about projects they do not see.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record AlertSource(String url, Boolean up, String error, String checkedAt) {
     }
 
     public record Connections(TenantRef tenant, Can can, List<ConnectionRow> instances, List<RepoView> repositories) {
@@ -112,6 +151,33 @@ public final class Views {
 
     /** Outcome of an action: doco-cd's message, and the run to follow when it started one. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
+    /**
+     * The dashboard's issues of a project (those whose marker names it), newest first. configured: whether the
+     * project's repository has issues configured; error: the Git host could not be asked.
+     */
+    public record IssueList(boolean configured, String repository, String issuesPage, List<IssueRow> issues,
+            String error) {
+    }
+
+    /** type: logs or alert:&lt;name&gt;, from the issue's marker. */
+    public record IssueRow(long number, String title, boolean open, String url, String type, String updatedAt) {
+    }
+
+    /**
+     * An issue as it would be opened: the rendered texts, the findings (fresh: how many the existing issue with the
+     * same key does not report yet), and that existing issue, to which the dialog offers to add.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record IssuePreview(String type, String key, String template, List<String> templates, String title,
+            String body, String comment, List<String> labels, List<String> assignees,
+            List<io.github.stefanrichterhuber.dococd.dashboard.issues.Finding> findings, int fresh,
+            IssueRow existing, String repository, String logsError) {
+    }
+
+    /** action: created, commented or reopened. */
+    public record IssueResult(long number, String url, String action) {
+    }
+
     public record ActionResult(boolean ok, String message, String jobId, String instance) {
     }
 

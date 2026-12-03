@@ -2,10 +2,12 @@
 import { css, html, nothing } from 'lit';
 import { LiveElement } from './live-element';
 import { containerBadge, projectBadge, shared } from './shared';
-import { enc, query, type ProjectView } from '../api';
+import { enc, query, type Annotation, type Container, type ProjectView } from '../api';
 import type { LiveEvent } from '../live';
 import { dateTime, sha } from '../format';
 import { deleteProject, projectAction } from './actions';
+import { alertsBadge } from './alerts-list';
+import { openIssueDialog } from './issue-dialog';
 
 export class ProjectPage extends LiveElement<ProjectView> {
   static properties = { instance: {}, project: {}, context: {} };
@@ -37,6 +39,12 @@ export class ProjectPage extends LiveElement<ProjectView> {
       .labels td {
         padding: 2px var(--wa-space-s);
       }
+      tr.has-annotations > td {
+        border-bottom: none;
+      }
+      tr.annotations > td {
+        padding-top: 0;
+      }
     `,
   ];
 
@@ -60,6 +68,11 @@ export class ProjectPage extends LiveElement<ProjectView> {
     }
   }
 
+  /** The container's annotations derived from a label, for the label table. */
+  private fromLabel(c: Container, label: string): Annotation[] {
+    return (c.annotations ?? []).filter((a) => a.labels?.includes(label));
+  }
+
   render() {
     const d = this.data;
     if (!d) return this.error ? html`<wa-callout variant="danger">${this.error}</wa-callout>` : html`<wa-spinner></wa-spinner>`;
@@ -69,6 +82,7 @@ export class ProjectPage extends LiveElement<ProjectView> {
         <wa-icon name="cubes"></wa-icon> ${p.name}
         <span title=${p.status ? `docker compose: ${p.status}` : ''}>
           <dcd-status variant=${projectBadge(p).variant} label=${projectBadge(p).label}></dcd-status></span>
+        ${alertsBadge(d.alerts.alerts)}
         ${this.loading ? html`<wa-spinner></wa-spinner>` : nothing}
       </h1>
       ${d.error ? html`<wa-callout variant="warning">${d.error}</wa-callout>` : nothing}
@@ -92,10 +106,27 @@ export class ProjectPage extends LiveElement<ProjectView> {
           <dt>Repository</dt><dd>${p.repository ?? html`<span class="muted">not deployed by doco-cd</span>`}</dd>
           ${p.reference ? html`<dt>Reference</dt><dd>${p.reference}</dd>` : nothing}
           ${p.revision ? html`<dt>Deployed revision</dt><dd class="mono">${p.revision}</dd>` : nothing}
+          ${p.annotations?.length
+            ? html`<dt>Links</dt><dd><dcd-annotations .annotations=${p.annotations}></dcd-annotations></dd>`
+            : nothing}
           ${p.deployedAt ? html`<dt>Deployed</dt><dd>${dateTime(p.deployedAt)}</dd>` : nothing}
           ${p.configFiles ? html`<dt>Compose files</dt><dd class="mono">${p.configFiles}</dd>` : nothing}
         </dl>
       </wa-card>
+      ${d.alerts.alerts.length || d.alerts.error
+        ? html`<wa-card>
+            <h2>Alerts</h2>
+            ${d.alerts.error ? html`<wa-callout variant="warning" size="s">${d.alerts.error}</wa-callout>` : nothing}
+            <dcd-alerts .alerts=${d.alerts.alerts}
+              .onReport=${d.issues && d.can.operate
+                ? (a: { name: string; service?: string }) =>
+                    openIssueDialog(
+                      { tenant: this.tenant, instance: this.instance, project: p.name, context: p.context },
+                      { type: 'alert', alert: a.name, service: a.service },
+                    )
+                : undefined}></dcd-alerts>
+          </wa-card>`
+        : nothing}
       <wa-card>
         <h2>Containers</h2>
         ${p.containers.length === 0
@@ -104,7 +135,7 @@ export class ProjectPage extends LiveElement<ProjectView> {
               <thead><tr><th>Service</th><th>State</th><th>Image</th><th>Status</th><th>Networks</th></tr></thead>
               <tbody>
                 ${p.containers.map(
-                  (c) => html`<tr>
+                  (c) => html`<tr class=${c.annotations?.length ? 'has-annotations' : ''}>
                     <td><strong>${c.service ?? c.name}</strong>${c.job ? html` <span class="muted small">scheduled job</span>` : nothing}<div class="muted small">${c.name}</div></td>
                     <td><dcd-status variant=${containerBadge(c).variant} label=${containerBadge(c).label}></dcd-status>
                       ${c.state === 'exited' && c.exitCode != null ? html`<div class="muted small">exit code ${c.exitCode}</div>` : nothing}</td>
@@ -112,12 +143,19 @@ export class ProjectPage extends LiveElement<ProjectView> {
                     <td class="small">${c.status ?? ''}</td>
                     <td class="small">${(c.networks ?? []).join(', ') || '–'}</td>
                   </tr>
+                  ${c.annotations?.length
+                    ? html`<tr class="annotations"><td colspan="5">
+                        <dcd-annotations .annotations=${c.annotations}></dcd-annotations></td></tr>`
+                    : nothing}
                   ${c.labels && Object.keys(c.labels).length
                     ? html`<tr><td colspan="5">
                         <wa-details summary="Labels (${Object.keys(c.labels).length})" appearance="plain">
                           <table class="labels"><tbody>
                             ${Object.entries(c.labels).map(
-                              ([k, v]) => html`<tr><td class="mono">${k}</td><td class="mono wrap">${v}</td></tr>`,
+                              ([k, v]) => html`<tr><td class="mono">${k}</td><td class="mono wrap">${v}</td>
+                                <td>${this.fromLabel(c, k).length
+                                  ? html`<dcd-annotations compact .annotations=${this.fromLabel(c, k)}></dcd-annotations>`
+                                  : nothing}</td></tr>`,
                             )}
                           </tbody></table>
                         </wa-details>
@@ -131,7 +169,15 @@ export class ProjectPage extends LiveElement<ProjectView> {
         ? html`<wa-card>
             <h2>Logs</h2>
             <dcd-logs-panel tenant=${this.tenant} instance=${this.instance} project=${p.name} context=${p.context}
+              ?can-report=${d.issues && d.can.operate}
               .services=${[...new Set(p.containers.map((c) => c.service).filter((s): s is string => !!s))]}></dcd-logs-panel>
+          </wa-card>`
+        : nothing}
+      ${d.issues
+        ? html`<wa-card>
+            <h2>Issues</h2>
+            <dcd-issues tenant=${this.tenant} instance=${this.instance} project=${p.name} context=${p.context}
+              ?can-create=${d.can.operate && d.logs}></dcd-issues>
           </wa-card>`
         : nothing}
       <wa-card>

@@ -69,6 +69,17 @@ class ApiTest {
 
     @Test
     @TestSecurity(user = "dev", roles = "acme-dev")
+    void anInstanceThatIsNoSwarmManagerIsNotAskedForStacksOnEveryRefresh() {
+        // alpha (swarm: auto) answered "not a swarm manager" in the refresh before each test
+        monitor.refreshAll();
+        wiremock.verifyThat(0, getRequestedFor(urlPathEqualTo("/alpha/v1/api/stacks")));
+        wiremock.verifyThat(getRequestedFor(urlPathEqualTo("/beta/v1/api/stacks")));
+        given().get("/api/t/acme/i/alpha").then().statusCode(200)
+                .body("stacks.error", is("not a Swarm instance"));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
     void viewerSeesTheTenantOverview() {
         given().get("/api/t/acme").then().statusCode(200)
                 .body("tenant.role", is("viewer"))
@@ -130,6 +141,60 @@ class ApiTest {
                 .body("project.revision", is(SHOP_SHA))
                 .body("project.containers.find { it.service == 'app' }.labels.'shop.db_password'", is("••••••"))
                 .body("project.containers.find { it.service == 'app' }.labels.'com.docker.compose.service'", is("app"));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void containersCarryAnnotationsFromLabelsAndPorts() {
+        String app = "project.containers.find { it.service == 'app' }";
+        given().get("/api/t/acme/i/alpha/projects/shop-web").then().statusCode(200)
+                // Traefik: the https router wins over the http one of the same host and path
+                .body(app + ".annotations.findAll { it.kind == 'link' }.url",
+                        hasItem("https://shop.example.com/store"))
+                .body(app + ".annotations.findAll { it.kind == 'link' }.url",
+                        not(hasItem("http://shop.example.com/store")))
+                // published ports: the IPv4 and IPv6 binding are one link; exposed-only ports are not shown
+                .body(app + ".annotations.findAll { it.kind == 'link' && it.icon == 'plug' }.url",
+                        is(List.of("http://alpha.example.com:8081/")))
+                .body(app + ".annotations.findAll { it.kind == 'text' }.text",
+                        hasItem("127.0.0.1:9091 → 9090/tcp"))
+                .body(app + ".ports.published", is(List.of(1514, 8081, 9091)))
+                .body(app + ".annotations.findAll { it.kind == 'badge' }.text",
+                        hasItem("private IPs only"))
+                .body(app + ".annotations.findAll { it.kind == 'badge' }.text", hasItem("redirect to https"))
+                .body(app + ".annotations.findAll { it.kind == 'badge' }.text", hasItem("middleware sso@file"))
+                .body(app + ".annotations.findAll { it.kind == 'badge' }.text", hasItem("auto-update off"))
+                // a masked label is neither shown nor used
+                .body(not(containsString("hidden.example.com")))
+                // the source is the project's, not each container's
+                .body("project.annotations.url", is(List.of("https://git.example.com/acme/shop",
+                        "https://git.example.com/acme/shop/commit/" + SHOP_SHA)))
+                .body(app + ".annotations.findAll { it.scope == 'PROJECT' }", empty())
+                // the backup job's schedule, with the next run from doco-cd's jobs list
+                .body("project.containers.find { it.name == 'shop-web-backup-1' }.annotations.find { it.kind == 'schedule' }.description",
+                        is("daily at 03:00"))
+                .body("project.containers.find { it.name == 'shop-web-backup-1' }.annotations.find { it.kind == 'schedule' }.nextRunAt",
+                        not(nullValue()));
+        // the projects list carries the same annotations
+        given().get("/api/t/acme/i/alpha").then().statusCode(200)
+                .body("projects.data.find { it.name == 'shop-web' }.annotations.url",
+                        hasItem("https://git.example.com/acme/shop"))
+                .body("projects.data.find { it.name == 'docs-site' }.annotations.url",
+                        hasItem("https://git.example.com/acme/docs"));
+        // Swarm services: Traefik link; the port has no link because beta's URL has no published host
+        given().get("/api/t/acme/i/beta/stacks/monitoring").then().statusCode(200)
+                .body("services.find { it.name == 'monitoring_grafana' }.annotations.findAll { it.kind == 'link' }.url",
+                        hasItem("https://grafana.example.com/"))
+                .body("services.find { it.name == 'monitoring_grafana' }.annotations.findAll { it.kind == 'text' }.text",
+                        hasItem("3000 → 3000/tcp"));
+    }
+
+    @Test
+    void withoutLoginNothingIsVisible() {
+        // dashboard.auth.mode is oidc by default: the login-free mechanism must not let anonymous requests in
+        given().get("/api/me").then().statusCode(401);
+        given().get("/api/t/acme").then().statusCode(401);
+        given().get("/t/acme").then().statusCode(401);
     }
 
     @Test
@@ -252,9 +317,24 @@ class ApiTest {
     }
 
     @Test
+    void theAlertmanagerHookIsOffByDefault() {
+        given().header("Authorization", "Bearer x").contentType("application/json").body("{}")
+                .post("/hooks/alertmanager").then().statusCode(404);
+    }
+
+    @Test
     @TestSecurity(user = "dev", roles = "acme-dev")
     void connectionsAreForAdmins() {
         given().get("/api/t/acme/connections").then().statusCode(403);
+    }
+
+    @Test
+    @TestSecurity(user = "admin", roles = "acme-admin")
+    void connectionsShowThePrometheusConnection() {
+        given().get("/api/t/acme/connections").then().statusCode(200)
+                .body("instances.find { it.id == 'alpha' }.prometheus.up", is(true))
+                .body("instances.find { it.id == 'alpha' }.prometheus.url", org.hamcrest.Matchers.endsWith("/alpha-prometheus"))
+                .body("instances.find { it.id == 'beta' }.prometheus", org.hamcrest.Matchers.nullValue());
     }
 
     @Test
@@ -296,6 +376,70 @@ class ApiTest {
                         "host:=\"alpha-host\" project:=\"shop-web\" service:=\"app\" level:in(\"error\", \"info\") i(\"say \\\"hi\\\"\")"));
         wiremock.verifyThat(1, getRequestedFor(urlPathEqualTo("/alpha-logs/select/logsql/query"))
                 .withQueryParam("query", containing("| sort by (_time desc) | limit 501")));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void theHistogramCountsLinesPerLevelAndMarksDeploys() {
+        given().queryParam("range", "1h").queryParam("service", "app")
+                .get("/api/t/acme/i/alpha/projects/shop-web/logs/histogram").then().statusCode(200)
+                .body("error", nullValue())
+                .body("step", is("PT2M"))
+                .body("columns.size()", org.hamcrest.Matchers.greaterThanOrEqualTo(30))
+                .body("levels.error.sum()", is(5))
+                .body("levels.info.sum()", is(42)) // the bucket of 3 hours ago lies outside the hour
+                .body("levels.unknown.sum()", is(2))
+                .body("deploys", hasSize(1))
+                .body("deploys[0].status", is("succeeded"))
+                .body("deploys[0].trigger", is("webhook"))
+                .body("deploys[0].revision", is(SHOP_SHA))
+                .body("deploys[0].source", is("run"))
+                .body("query", is("host:=\"alpha-host\" project:=\"shop-web\" service:=\"app\""));
+        wiremock.verifyThat(1, getRequestedFor(urlPathEqualTo("/alpha-logs/select/logsql/hits"))
+                .withQueryParam("field", equalTo("level")).withQueryParam("step", equalTo("120s")));
+        // six hours: the failed deploy of 5 hours ago as well, oldest first
+        given().queryParam("range", "6h").get("/api/t/acme/i/alpha/projects/shop-web/logs/histogram").then()
+                .statusCode(200)
+                .body("deploys.status", org.hamcrest.Matchers.contains("failed", "succeeded"));
+        given().queryParam("range", "2y").get("/api/t/acme/i/alpha/projects/shop-web/logs/histogram").then()
+                .statusCode(400);
+        given().get("/api/t/acme/i/alpha/projects/nope/logs/histogram").then().statusCode(404);
+    }
+
+    @Test
+    @TestSecurity(user = "ops", roles = "shop-ops")
+    void restrictedTenantsGetNoHistogramOfOtherProjects() {
+        given().get("/api/t/shop-team/i/alpha/projects/docs-site/logs/histogram").then().statusCode(404);
+        wiremock.verifyThat(0, getRequestedFor(urlPathEqualTo("/alpha-logs/select/logsql/hits")));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void alertsShowOnTheirProjectAndHostAlertsOnTheInstance() {
+        given().get("/api/t/acme/i/alpha").then().statusCode(200)
+                .body("alerts.configured", is(true))
+                // no project, or one doco-cd does not run (any more): the host's
+                .body("alerts.host.name", org.hamcrest.Matchers.contains("DiskAlmostFull", "LogErrorsSustained"))
+                .body("alerts.host[1].project", is("old-thing"))
+                .body("alerts.projects.keySet()", org.hamcrest.Matchers.containsInAnyOrder("docs-site", "shop-web"))
+                .body("alerts.projects.shop-web.name", org.hamcrest.Matchers.contains("LogErrorsSustained", "LogCrash"))
+                .body("alerts.projects.docs-site.name", org.hamcrest.Matchers.contains("DocsDown"));
+        given().get("/api/t/acme/i/alpha/projects/shop-web").then().statusCode(200)
+                .body("alerts.configured", is(true))
+                .body("alerts.alerts.state", org.hamcrest.Matchers.contains("firing", "pending"))
+                .body("alerts.alerts[1].service", is("app"))
+                .body("alerts.alerts[1].summary", is("app panicked"))
+                .body("alerts.alerts[0].labels.host", is("alpha-host"));
+        given().get("/api/t/acme/i/beta").then().statusCode(200)
+                .body("alerts.configured", is(false));
+    }
+
+    @Test
+    @TestSecurity(user = "ops", roles = "shop-ops")
+    void restrictedTenantsSeeOnlyAlertsOfTheirProjects() {
+        given().get("/api/t/shop-team/i/alpha").then().statusCode(200)
+                .body("alerts.host", org.hamcrest.Matchers.empty())
+                .body("alerts.projects.keySet()", org.hamcrest.Matchers.contains("shop-web"));
     }
 
     @Test

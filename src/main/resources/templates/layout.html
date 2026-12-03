@@ -8,6 +8,16 @@
   <title>{#insert title}doco-cd dashboard{/insert}</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <meta name="theme-color" content="#2a78d6">
+  <script>
+    // Before the first paint, not only once the bundle has run: otherwise a dark system theme flashes light
+    document.documentElement.classList.toggle('wa-dark', matchMedia('(prefers-color-scheme: dark)').matches);
+  </script>
+  <style>
+    /* Until the bundle has defined them, custom elements would show their raw content (all tab panels, unsized
+       icons): keep them invisible, and keep the space of icons so nothing moves */
+    :not(:defined) { visibility: hidden; }
+    wa-icon:not(:defined) { display: inline-block; width: 1em; height: 1em; }
+  </style>
   {#bundle /}
 </head>
 <body>
@@ -19,10 +29,17 @@
       </a>
       {#insert switcher}{/insert}
       <span class="spacer"></span>
+      {#if noLogin}
+      <wa-badge class="no-login" variant="warning" appearance="filled-outlined"
+        title="Authentication is off (dashboard.auth.mode: none): everyone who can reach this dashboard is {anonymousRole}. Only use this on a network you trust.">
+        <wa-icon name="triangle-exclamation"></wa-icon> No login · everyone is {anonymousRole}
+      </wa-badge>
+      {#else}
       <span class="user"><wa-icon name="user"></wa-icon> {#insert user}{/insert}</span>
       <wa-button size="s" appearance="plain" href="logout" title="Log out">
         <wa-icon name="right-from-bracket" label="Log out"></wa-icon>
       </wa-button>
+      {/if}
     </header>
     {#insert body}{/insert}
   </div>

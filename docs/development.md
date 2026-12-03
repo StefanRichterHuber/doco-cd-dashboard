@@ -44,21 +44,29 @@ The responses follow what doco-cd 0.139.0 returns. Its OpenAPI description is se
 `OPENAPI_ENABLED=true`. When doco-cd changes its API, compare against a real instance and update the generator
 rather than the JSON files.
 
+The build measures test coverage with JaCoCo: `quarkus-jacoco` for the `@QuarkusTest` classes, the JaCoCo agent for
+plain unit tests, both into `target/jacoco-quarkus.exec`. The combined report is in `target/jacoco-report/`
+(`index.html`, `jacoco.xml`).
+
 ## Layout
 
 | Path | Contents |
 |---|---|
 | `config/` | `DashboardConfig` (the YAML mapping) and `Registry` (validated configuration with secrets loaded) |
 | `doco/` | REST client for doco-cd's API, its models, one client per instance |
-| `logs/` | `LogsClient`: LogsQL queries and live tail against VictoriaLogs (Logs card) |
+| `logs/` | `LogsClient`: LogsQL queries, level counts and live tail against VictoriaLogs (Logs card) |
+| `prometheus/` | `PrometheusClient` and `AlertsMonitor`: the alerts of each host |
+| `issues/` | Issue trackers per Git host, the state marker, the reconcile rules, the templates and their data |
+| `reactions/` | `/hooks/alertmanager` and the reactions declared in service labels |
 | `monitor/` | `InstanceMonitor` polls every instance into an `InstanceSnapshot`; `LiveEvents` tells browsers about changes |
+| `annotations/` | `Annotations` runs the `AnnotationProvider`s (`providers/`) over containers and services: links and facts from labels and ports |
 | `metrics/` | Prometheus text parser, scraper and in-memory store for the charts |
 | `git/` | `GitRepoProbe`: reads a repository's refs over Git smart HTTP (no clone) |
 | `health/` | SmallRye Health checks |
 | `security/` | Tenants, roles, audit log |
-| `web/` | Qute pages (`PageResource`), JSON API (`api/ApiResource`), tenant views and actions |
+| `web/` | Qute pages (`PageResource`), JSON API (`api/ApiResource`), tenant views, actions and issues (`IssueService`) |
 | `src/main/resources/templates/` | Page shell: top bar, navigation, breadcrumbs |
-| `src/main/resources/web/app/` | Frontend: `api.ts` mirrors the Java records in `Views.java`; `components/` holds one Lit element per page and the widgets they use |
+| `src/main/resources/web/app/` | Frontend: `api.ts` mirrors the Java records in `Views.java`; `components/` holds one Lit element per page and the widgets they use; `components/annotations/` one element per annotation kind |
 
 Each page is rendered by Qute with the first state embedded as JSON. A Lit component then shows it and reloads
 when the server-sent event stream reports a change.
@@ -88,7 +96,9 @@ Registry, group, name and the OCI labels are set in `application.properties`.
 ## CI and releases
 
 [ci.yml](../.github/workflows/ci.yml) builds and tests every push and pull request, and builds the image. Pushes to
-`main` also publish the image for amd64 and arm64 as `:main` and `:sha-<commit>`.
+`main` also publish the image for amd64 and arm64 as `:main` and `:sha-<commit>`. Each run keeps the coverage report
+as the artifact `coverage-report`; on pull requests, the coverage of the project and of the changed lines is posted as
+a comment, which later pushes update.
 
 [release.yml](../.github/workflows/release.yml) runs on version tags:
 

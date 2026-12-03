@@ -30,16 +30,64 @@
           "Networks": [
             "shop-web_default"
           ],
+          "Publishers": [
+            {
+              "URL": "0.0.0.0",
+              "TargetPort": 8080,
+              "PublishedPort": 8081,
+              "Protocol": "tcp"
+            },
+            {
+              "URL": "::",
+              "TargetPort": 8080,
+              "PublishedPort": 8081,
+              "Protocol": "tcp"
+            },
+            {
+              "URL": "",
+              "TargetPort": 9000,
+              "PublishedPort": 0,
+              "Protocol": "tcp"
+            },
+            {
+              "URL": "127.0.0.1",
+              "TargetPort": 9090,
+              "PublishedPort": 9091,
+              "Protocol": "tcp"
+            },
+            {
+              "URL": "0.0.0.0",
+              "TargetPort": 514,
+              "PublishedPort": 1514,
+              "Protocol": "udp"
+            }
+          ],
           "Labels": {
             "cd.doco.metadata.manager": "doco-cd",
             "cd.doco.source.name": "localhost/git/acme/shop",
+            "cd.doco.source.url": "https://git.example.com/acme/shop.git",
             "cd.doco.deployment.target.sha": "3f1c2a9b8e7d6c5b4a3928170615f4e3d2c1b0a9",
             "cd.doco.deployment.target.ref": "refs/heads/main",
             "cd.doco.deployment.name": "shop-web",
             "cd.doco.deployment.timestamp": "2026-12-02T09:15:00Z",
             "com.docker.compose.project": "shop-web",
             "com.docker.compose.service": "app",
-            "shop.db_password": "hunter2"
+            "shop.db_password": "hunter2",
+            "doco-cd-dashboard.on-alert.LogErrorsSustained": "issue, restart, job:shop-web-backup-1, deploy, job:other-job",
+            "doco-cd-dashboard.on-alert.LogCrash": "recreate, issue:missing-template",
+            "com.centurylinklabs.watchtower.enable": "false",
+            "traefik.enable": "true",
+            "traefik.http.routers.shop.entrypoints": "http",
+            "traefik.http.routers.shop.rule": "Host(`shop.example.com`) && PathPrefix(`/store`)",
+            "traefik.http.routers.shop.middlewares": "shop-redirect",
+            "traefik.http.middlewares.shop-redirect.redirectscheme.scheme": "https",
+            "traefik.http.routers.shop-secure.entrypoints": "https",
+            "traefik.http.routers.shop-secure.rule": "Host(`shop.example.com`) && PathPrefix(`/store`)",
+            "traefik.http.routers.shop-secure.tls": "true",
+            "traefik.http.routers.shop-secure.middlewares": "shop-allowlist, sso@file",
+            "traefik.http.middlewares.shop-allowlist.ipallowlist.sourcerange": "10.0.0.0/8, 192.168.0.0/16",
+            "traefik.http.services.shop.loadbalancer.server.port": "8080",
+            "traefik.http.routers.token-preview.rule": "Host(`hidden.example.com`)"
           }
         },
         {
@@ -58,12 +106,14 @@
           "Labels": {
             "cd.doco.metadata.manager": "doco-cd",
             "cd.doco.source.name": "localhost/git/acme/shop",
+            "cd.doco.source.url": "https://git.example.com/acme/shop.git",
             "cd.doco.deployment.target.sha": "3f1c2a9b8e7d6c5b4a3928170615f4e3d2c1b0a9",
             "cd.doco.deployment.target.ref": "refs/heads/main",
             "cd.doco.deployment.name": "shop-web",
             "cd.doco.deployment.timestamp": "2026-12-02T09:15:00Z",
             "com.docker.compose.project": "shop-web",
-            "com.docker.compose.service": "db"
+            "com.docker.compose.service": "db",
+            "doco-cd-dashboard.on-alert.LogErrorsSustained": "issue"
           }
         },
         {
@@ -82,6 +132,7 @@
           "Labels": {
             "cd.doco.metadata.manager": "doco-cd",
             "cd.doco.source.name": "localhost/git/acme/shop",
+            "cd.doco.source.url": "https://git.example.com/acme/shop.git",
             "cd.doco.deployment.target.sha": "3f1c2a9b8e7d6c5b4a3928170615f4e3d2c1b0a9",
             "cd.doco.deployment.target.ref": "refs/heads/main",
             "cd.doco.deployment.name": "shop-web",
@@ -89,7 +140,9 @@
             "com.docker.compose.project": "shop-web",
             "com.docker.compose.service": "backup",
             "cd.doco.job.enabled": "true",
-            "cd.doco.job.execution_mode": "restart"
+            "cd.doco.job.execution_mode": "restart",
+            "cd.doco.job.schedule": "0 3 * * *",
+            "cd.doco.job.timeout": "1h"
           }
         }
       ],

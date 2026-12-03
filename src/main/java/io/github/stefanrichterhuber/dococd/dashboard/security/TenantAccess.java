@@ -18,7 +18,8 @@ import io.quarkus.security.identity.SecurityIdentity;
 /**
  * Who may do what in which tenant. A user's groups (OIDC groups or roles, as SecurityIdentity roles) are matched
  * against the tenant's role mapping; the highest role wins, and dashboard.admin-groups are admin everywhere.
- * Tenants a user does not belong to answer 404, so their existence is not revealed.
+ * Tenants a user does not belong to answer 404, so their existence is not revealed. With dashboard.auth.mode none,
+ * every request has the configured anonymous role in every tenant.
  */
 @Singleton
 public class TenantAccess {
@@ -31,12 +32,19 @@ public class TenantAccess {
     }
 
     public boolean globalAdmin(SecurityIdentity identity) {
+        if (NoLoginAuthenticationMechanism.noLogin(identity)) {
+            return registry.anonymousRole().map(r -> r == Role.ADMIN).orElse(false);
+        }
         return !identity.isAnonymous() && registry.adminGroups().stream().anyMatch(identity.getRoles()::contains);
     }
 
     public Optional<Role> role(SecurityIdentity identity, TenantDef tenant) {
         if (identity.isAnonymous()) {
             return Optional.empty();
+        }
+        if (NoLoginAuthenticationMechanism.noLogin(identity)) {
+            // without login: everyone has the same role everywhere (empty when login is required after all)
+            return registry.anonymousRole();
         }
         if (globalAdmin(identity)) {
             return Optional.of(Role.ADMIN);

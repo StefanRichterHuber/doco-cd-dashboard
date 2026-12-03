@@ -30,6 +30,7 @@
         <web-bundler.version>4.0.0</web-bundler.version>
         <ngrok.version>4.0.0</ngrok.version>
         <wiremock-ext.version>2.0.0</wiremock-ext.version>
+        <jacoco.version>0.8.16</jacoco.version>
         <mvnpm.lit.version>3.3.3</mvnpm.lit.version>
         <mvnpm.webawesome.version>3.15.0</mvnpm.webawesome.version>
     </properties>
@@ -86,6 +87,11 @@
         <dependency>
             <groupId>io.quarkus</groupId>
             <artifactId>quarkus-arc</artifactId>
+        </dependency>
+        <!-- Cron expressions of doco-cd scheduled jobs in words (version from the Quarkus BOM) -->
+        <dependency>
+            <groupId>com.cronutils</groupId>
+            <artifactId>cron-utils</artifactId>
         </dependency>
         <!-- Container image from src/main/docker/Dockerfile.jvm; built with -Dquarkus.container-image.build=true -->
         <dependency>
@@ -147,6 +153,12 @@
             <version>${wiremock-ext.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- Test coverage of the @QuarkusTest classes; writes the combined report to target/jacoco-report -->
+        <dependency>
+            <groupId>io.quarkus</groupId>
+            <artifactId>quarkus-jacoco</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -163,6 +175,26 @@
                 <configuration>
                     <parameters>true</parameters>
                 </configuration>
+            </plugin>
+            <!-- Coverage of the plain unit tests, recorded in the same file as quarkus-jacoco's, so its report covers
+                 both. Classes of @QuarkusTest are left to quarkus-jacoco (they are loaded by the QuarkusClassLoader). -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>${jacoco.version}</version>
+                <executions>
+                    <execution>
+                        <id>default-prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                        <configuration>
+                            <exclClassLoaders>*QuarkusClassLoader</exclClassLoaders>
+                            <destFile>${project.build.directory}/jacoco-quarkus.exec</destFile>
+                            <append>true</append>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <artifactId>maven-surefire-plugin</artifactId>

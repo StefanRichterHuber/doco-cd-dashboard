@@ -17,7 +17,9 @@
 <nav class="sidebar" aria-label="Main">
   <a href="t/{page.tenant.id}" {#if page.active == 'overview'}aria-current="page"{/if}><wa-icon name="gauge"></wa-icon> Overview</a>
   <a href="t/{page.tenant.id}/runs" {#if page.active == 'runs'}aria-current="page"{/if}><wa-icon name="clock-rotate-left"></wa-icon> Runs</a>
+  {#if page.repos}
   <a href="t/{page.tenant.id}/repos" {#if page.active == 'repos'}aria-current="page"{/if}><wa-icon name="code-branch"></wa-icon> Repositories</a>
+  {/if}
   <div class="nav-group">Instances</div>
   {#for i in page.instances}
   <a href="t/{page.tenant.id}/i/{i.id}" {#if page.active == i.id}aria-current="page"{/if}><wa-icon name="server"></wa-icon> {i.name}</a>

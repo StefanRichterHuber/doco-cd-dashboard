@@ -13,6 +13,7 @@ import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
+import io.github.stefanrichterhuber.dococd.dashboard.config.Registry;
 import io.github.stefanrichterhuber.dococd.dashboard.security.Role;
 import io.github.stefanrichterhuber.dococd.dashboard.security.TenantAccess;
 import io.github.stefanrichterhuber.dococd.dashboard.security.TenantAccess.Access;
@@ -40,10 +41,11 @@ public class PageResource {
 
     /**
      * What the layout needs. active is the navigation entry (overview, runs, repos, connections or an instance id),
-     * component the custom element of the page and attrs its attributes.
+     * component the custom element of the page and attrs its attributes. repos: whether the tenant has repositories
+     * (otherwise the navigation leaves them out).
      */
     public record Page(String title, Me me, TenantRef tenant, List<Views.InstanceRef> instances, String active,
-            List<Crumb> crumbs, String component, List<Attr> attrs, String initial, boolean admin) {
+            List<Crumb> crumbs, String component, List<Attr> attrs, String initial, boolean admin, boolean repos) {
     }
 
     public record Attr(String name, String value) {
@@ -66,6 +68,9 @@ public class PageResource {
 
     @Inject
     TenantViews views;
+
+    @Inject
+    Registry registry;
 
     @Inject
     ObjectMapper mapper;
@@ -159,7 +164,7 @@ public class PageResource {
         List<Views.InstanceRef> instances = a.tenant().instances().stream()
                 .map(id -> new Views.InstanceRef(id, access.instance(id).name())).toList();
         return Templates.page(new Page(title, me, TenantViews.ref(a), instances, active, crumbs, component, all,
-                scriptJson(initial), a.can(Role.ADMIN)));
+                scriptJson(initial), a.can(Role.ADMIN), !registry.repositoriesOf(a.tenant()).isEmpty()));
     }
 
     /** JSON that is safe inside a script element: no "</script>", no HTML comment or CDATA markers. */

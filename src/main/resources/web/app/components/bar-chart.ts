@@ -1,4 +1,5 @@
-// Stacked bar chart in SVG: one column per label, a hover tooltip per column, legend above the plot.
+// Stacked bar chart in SVG: one column per label, a hover tooltip per column, legend above the plot. Optional
+// markers (vertical lines between or in columns, e.g. deploys); a click on a column fires column-click.
 import { LitElement, css, html, nothing, svg } from 'lit';
 import { shared } from './shared';
 
@@ -15,6 +16,13 @@ export interface BarColumn {
   values: Record<string, number>;
 }
 
+/** A vertical line at a position in columns (0 = left edge of the first column, columns.length = right edge). */
+export interface BarMarker {
+  position: number;
+  label: string;
+  color: string;
+}
+
 const HEIGHT = 180;
 const PAD = { top: 8, right: 8, bottom: 22, left: 44 };
 const GAP = 2;
@@ -24,6 +32,9 @@ export class BarChart extends LitElement {
     columns: { attribute: false },
     series: { attribute: false },
     format: { attribute: false },
+    markers: { attribute: false },
+    height: { type: Number },
+    clickable: { type: Boolean },
     width: { state: true },
     hover: { state: true },
   };
@@ -31,6 +42,9 @@ export class BarChart extends LitElement {
   declare columns: BarColumn[];
   declare series: BarSeries[];
   declare format: (value: number) => string;
+  declare markers: BarMarker[];
+  declare height: number;
+  declare clickable: boolean;
   declare width: number;
   declare hover: number | null;
 
@@ -43,6 +57,9 @@ export class BarChart extends LitElement {
     this.columns = [];
     this.series = [];
     this.format = (v) => String(v);
+    this.markers = [];
+    this.height = HEIGHT;
+    this.clickable = false;
     this.width = 600;
     this.hover = null;
   }
@@ -101,6 +118,12 @@ export class BarChart extends LitElement {
         transform: translate(-50%, -100%);
         z-index: 1;
       }
+      .clickable rect.hit {
+        cursor: pointer;
+      }
+      .marker {
+        cursor: help;
+      }
       .tooltip .row {
         display: flex;
         justify-content: space-between;
@@ -111,6 +134,7 @@ export class BarChart extends LitElement {
 
   render() {
     const { columns, series, width } = this;
+    const HEIGHT = this.height;
     const plotW = width - PAD.left - PAD.right;
     const plotH = HEIGHT - PAD.top - PAD.bottom;
     const totals = columns.map((c) => series.reduce((sum, s) => sum + (c.values[s.key] ?? 0), 0));
@@ -128,7 +152,7 @@ export class BarChart extends LitElement {
             ${series.map((s) => html`<span><span class="swatch" style="background:${s.color}"></span>${s.label}</span>`)}
           </div>`
         : nothing}
-      <svg width=${width} height=${HEIGHT} role="img" aria-label="Bar chart"
+      <svg width=${width} height=${HEIGHT} role="img" aria-label="Bar chart" class=${this.clickable ? 'clickable' : ''}
         @mouseleave=${() => (this.hover = null)}>
         ${ticks.map(
           (t) => svg`
@@ -156,12 +180,27 @@ export class BarChart extends LitElement {
             ${i % every === 0
               ? svg`<text class="tick" x=${x + barW / 2} y=${HEIGHT - 6} text-anchor="middle">${c.label}</text>`
               : nothing}
-            <rect x=${PAD.left + i * step} y=${PAD.top} width=${step} height=${plotH} fill="transparent"
-              @mouseenter=${() => (this.hover = i)}></rect>`;
+            <rect class="hit" x=${PAD.left + i * step} y=${PAD.top} width=${step} height=${plotH} fill="transparent"
+              @mouseenter=${() => (this.hover = i)} @click=${() => this.columnClick(i)}></rect>`;
+        })}
+        ${this.markers.map((m) => {
+          const x = PAD.left + m.position * step;
+          return svg`<g class="marker">
+            <title>${m.label}</title>
+            <line x1=${x} x2=${x} y1=${PAD.top} y2=${PAD.top + plotH} stroke=${m.color} stroke-width="2"
+              stroke-dasharray="4 3"></line>
+            <path d="M${x - 5},${PAD.top - 2} h10 l-5,7 z" fill=${m.color}></path>
+            <rect x=${x - 5} y=${PAD.top - 2} width="10" height=${plotH + 2} fill="transparent"></rect>
+          </g>`;
         })}
       </svg>
       ${this.hover != null ? this.renderTooltip(this.hover, step, y(totals[this.hover])) : nothing}
     `;
+  }
+
+  private columnClick(index: number) {
+    if (!this.clickable) return;
+    this.dispatchEvent(new CustomEvent('column-click', { detail: { index }, bubbles: true, composed: true }));
   }
 
   private renderTooltip(i: number, step: number, top: number) {

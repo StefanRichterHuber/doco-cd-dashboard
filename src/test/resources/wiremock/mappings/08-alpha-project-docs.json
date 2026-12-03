@@ -33,6 +33,7 @@
           "Labels": {
             "cd.doco.metadata.manager": "doco-cd",
             "cd.doco.source.name": "localhost/git/acme/docs",
+            "cd.doco.source.url": "git@git.example.com:acme/docs.git",
             "cd.doco.deployment.target.sha": "b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7",
             "cd.doco.deployment.target.ref": "refs/heads/main",
             "cd.doco.deployment.name": "docs-site",

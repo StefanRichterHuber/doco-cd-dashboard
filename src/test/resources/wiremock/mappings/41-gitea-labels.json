@@ -1,0 +1,29 @@
+{
+  "name": "gitea-labels",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/gitea/api/v1/repos/acme/shop/labels",
+    "headers": {
+      "Authorization": {
+        "equalTo": "token issue-token"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": [
+      {
+        "id": 1,
+        "name": "incident"
+      },
+      {
+        "id": 2,
+        "name": "bug"
+      }
+    ]
+  }
+}

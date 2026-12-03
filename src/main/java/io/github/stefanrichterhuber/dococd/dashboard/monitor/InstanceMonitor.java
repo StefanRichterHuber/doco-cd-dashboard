@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -19,6 +20,7 @@ import jakarta.inject.Singleton;
 
 import org.jboss.logging.Logger;
 
+import io.github.stefanrichterhuber.dococd.dashboard.annotations.Annotations;
 import io.github.stefanrichterhuber.dococd.dashboard.config.DashboardConfig.SwarmMode;
 import io.github.stefanrichterhuber.dococd.dashboard.config.Registry;
 import io.github.stefanrichterhuber.dococd.dashboard.config.Registry.InstanceDef;
@@ -27,11 +29,13 @@ import io.github.stefanrichterhuber.dococd.dashboard.doco.DocoCdClients;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.DocoCdException;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.ComposeContainer;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.ComposeProject;
+import io.github.stefanrichterhuber.dococd.dashboard.doco.model.PortBinding;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.Run;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.ScheduledJob;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.StackService;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.SyncWindowReport;
 import io.github.stefanrichterhuber.dococd.dashboard.metrics.MetricsScraper;
+import io.github.stefanrichterhuber.dococd.dashboard.prometheus.AlertsMonitor;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.Connection.State;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.ProjectRow.ContainerRow;
 import io.quarkus.scheduler.Scheduled;
@@ -56,19 +60,31 @@ public class InstanceMonitor {
     public static final String LABEL_JOB = "cd.doco.job.enabled";
 
     private static final int RUN_LIMIT = 200;
+    /**
+     * With swarm: auto, how long an instance that answered "not a Swarm manager" is not asked for stacks again. Every
+     * such question is an error line in doco-cd's log.
+     */
+    static final Duration SWARM_RECHECK = Duration.ofHours(1);
 
     private final Registry registry;
     private final DocoCdClients clients;
     private final SnapshotStore store;
     private final MetricsScraper metrics;
+    private final Annotations annotations;
+    private final AlertsMonitor alerts;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    /** Instance id to the time its stacks are asked for again (swarm: auto, after a "not a Swarm manager" answer). */
+    private final Map<String, Instant> noSwarmUntil = new ConcurrentHashMap<>();
 
     @Inject
-    public InstanceMonitor(Registry registry, DocoCdClients clients, SnapshotStore store, MetricsScraper metrics) {
+    public InstanceMonitor(Registry registry, DocoCdClients clients, SnapshotStore store, MetricsScraper metrics,
+            Annotations annotations, AlertsMonitor alerts) {
+        this.alerts = alerts;
         this.registry = registry;
         this.clients = clients;
         this.store = store;
         this.metrics = metrics;
+        this.annotations = annotations;
     }
 
     @PreDestroy
@@ -137,6 +153,7 @@ public class InstanceMonitor {
         long latency = Duration.ofNanos(System.nanoTime() - start).toMillis();
 
         Optional<String> metricsError = def.metricsUrl().isPresent() ? metrics.scrape(def) : Optional.empty();
+        alerts.refresh(def);
         String version = metrics.store().version(def.id()).orElse(previous.connection().version());
 
         if (healthError != null && previous.fetchedAt() == null) {
@@ -158,8 +175,11 @@ public class InstanceMonitor {
                         () -> api.syncWindows(null, null, def.contexts().getFirst(), null).content()));
         StacksResult stacks = stacks(def, api, previous);
 
+        // Annotations need the jobs (next run of a job container), which are fetched in parallel with the projects
+        Section<List<ScheduledJob>> jobSection = join(jobs);
+        Section<List<ProjectRow>> projectSection = annotated(def, join(projects), jobSection.data());
         InstanceSnapshot snapshot = new InstanceSnapshot(def.id(), now, null, stacks.swarm(), join(runs),
-                join(projects), stacks.section(), join(jobs), join(windows));
+                projectSection, stacks.section(), jobSection, join(windows));
         Connection connection = connection(snapshot, healthError, latency, now, previous, version, def,
                 metricsError);
         snapshot = new InstanceSnapshot(def.id(), now, connection, snapshot.swarm(), snapshot.runs(),
@@ -216,7 +236,7 @@ public class InstanceMonitor {
                     containers.add(executor.submit(() -> containers(def, api, p.name(), context)));
                 }
                 for (int i = 0; i < list.size(); i++) {
-                    rows.add(row(context, list.get(i), join(containers.get(i))));
+                    rows.add(plainRow(context, list.get(i), join(containers.get(i))));
                 }
             }
             rows.sort(Comparator.comparing(ProjectRow::name).thenComparing(ProjectRow::context));
@@ -236,15 +256,33 @@ public class InstanceMonitor {
         }
     }
 
-    /** A project row from the project and its containers; masked labels keep their name but not their value. */
-    public ProjectRow row(String context, ComposeProject p, List<ComposeContainer> containers) {
+    private Section<List<ProjectRow>> annotated(InstanceDef def, Section<List<ProjectRow>> section,
+            List<ScheduledJob> jobs) {
+        if (section.data() == null) {
+            return section;
+        }
+        List<ProjectRow> rows = section.data().stream().map(r -> annotations.annotate(def, r, jobs)).toList();
+        return new Section<>(rows, section.error(), section.status(), section.permission());
+    }
+
+    /**
+     * A project row from the project and its containers, with annotations (jobs: the instance's scheduled jobs, for
+     * the schedule of job containers; may be null). Masked labels keep their name but not their value.
+     */
+    public ProjectRow row(InstanceDef def, String context, ComposeProject p, List<ComposeContainer> containers,
+            List<ScheduledJob> jobs) {
+        return annotations.annotate(def, plainRow(context, p, containers), jobs);
+    }
+
+    private ProjectRow plainRow(String context, ComposeProject p, List<ComposeContainer> containers) {
         Map<String, String> doco = containers.stream().map(ComposeContainer::labels).filter(l -> l != null)
                 .filter(l -> l.containsKey(LABEL_REPOSITORY)).findFirst().orElse(Map.of());
         List<ContainerRow> rows = containers.stream()
                 .sorted(Comparator.comparing(c -> c.service() == null ? "" : c.service()))
                 .map(c -> new ContainerRow(c.id(), c.name(), c.service(), c.image(), c.state(), c.status(),
                         c.health() == null || c.health().isBlank() ? null : c.health(), c.exitCode(), c.networks(),
-                        mask(c.labels()), c.labels() != null && "true".equalsIgnoreCase(c.labels().get(LABEL_JOB))))
+                        mask(c.labels()), c.labels() != null && "true".equalsIgnoreCase(c.labels().get(LABEL_JOB)),
+                        PortBinding.published(c.publishers()), List.of()))
                 .toList();
         return ProjectRow.of(context, p.name(), p.status(), p.configFiles(),
                 p.reason() == null || p.reason().isBlank() ? null : p.reason(), doco.get(LABEL_REPOSITORY),
@@ -281,20 +319,29 @@ public class InstanceMonitor {
         if (def.swarm() == SwarmMode.FALSE) {
             return new StacksResult(false, Section.notApplicable("not a Swarm instance"));
         }
+        Instant until = noSwarmUntil.get(def.id());
+        if (def.swarm() == SwarmMode.AUTO && until != null && Instant.now().isBefore(until)) {
+            return new StacksResult(false, Section.notApplicable("not a Swarm instance"));
+        }
         try {
             List<StackService> services = new ArrayList<>();
             for (String context : def.contexts()) {
                 var byStack = DocoCdClients.call(def.name(), () -> api.stacks(context).content());
                 if (byStack != null) {
-                    byStack.forEach((stack, list) -> list.forEach(s -> services.add(StackService.from(stack, s))));
+                    byStack.forEach((stack, list) -> list.forEach(s -> services.add(service(def, stack, s, context))));
                 }
             }
             services.sort(Comparator.comparing((StackService s) -> s.stack()).thenComparing(s -> s.name()));
+            noSwarmUntil.remove(def.id());
             return new StacksResult(true, Section.ok(services));
         } catch (DocoCdException e) {
             boolean noSwarm = e.status() == 500 && e.upstreamMessage() != null
                     && e.upstreamMessage().toLowerCase().contains("swarm");
             if (noSwarm && def.swarm() == SwarmMode.AUTO) {
+                if (noSwarmUntil.put(def.id(), Instant.now().plus(SWARM_RECHECK)) == null) {
+                    LOG.infof("%s is not a Swarm manager; asking for its stacks again every %s (set swarm: false to "
+                            + "never ask)", def.name(), SWARM_RECHECK);
+                }
                 return new StacksResult(false, Section.notApplicable("not a Swarm instance"));
             }
             if (e.status() == 404) {
@@ -303,6 +350,12 @@ public class InstanceMonitor {
             return new StacksResult(def.swarm() == SwarmMode.TRUE || previous.swarm(),
                     Section.failed(e, "stacks:inspect", previous.stacks().data()));
         }
+    }
+
+    /** A Swarm service as the browser gets it: labels masked, annotations added. */
+    public StackService service(InstanceDef def, String stack, tools.jackson.databind.JsonNode raw, String context) {
+        StackService s = StackService.from(stack, raw);
+        return s.with(mask(s.labels()), annotations.annotate(def, s, context).annotations());
     }
 
     private static <T> List<T> nonNull(List<T> list) {
