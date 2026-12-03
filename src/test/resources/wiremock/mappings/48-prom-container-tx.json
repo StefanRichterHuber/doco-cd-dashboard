@@ -6,7 +6,7 @@
     "urlPath": "/alpha-prometheus/api/v1/query_range",
     "queryParameters": {
       "query": {
-        "matches": ".*container_network_transmit_bytes_total\\{host=\"alpha-host\",container_label_com_docker_compose_project=\"shop-web\"\\}.*"
+        "matches": ".*container_network_transmit_bytes_total\\{host=\"alpha-host\",container_label_com_docker_compose_project=\"shop-web\",interface!~[^}]*\\}.*"
       }
     }
   },

@@ -55,6 +55,7 @@ class PrometheusMetricsTest {
                 + "{host=\"pi\",container_label_com_docker_compose_project!=\"\"}[120s]))",
                 all.getFirst().parts().getFirst().query());
         assertEquals("{{container_label_com_docker_compose_project}}", all.getFirst().parts().getFirst().legend());
+        assertTrue(all.get(2).parts().get(1).query().contains("interface!~"), all.get(2).parts().get(1).query());
         // a regular expression of exactly these projects; its characters are matched literally
         var some = PrometheusMetrics.instanceCharts(p, java.util.Set.of("web", "a.b+c"), Duration.ofMinutes(2));
         assertEquals("sum by (container_label_com_docker_compose_project) (container_memory_working_set_bytes"
@@ -73,6 +74,9 @@ class PrometheusMetricsTest {
                 charts.getFirst().parts().getFirst().query());
         assertEquals("{{container_label_com_docker_compose_service}}", charts.getFirst().parts().getFirst().legend());
         assertEquals(2, charts.get(2).parts().size());
+        // a container on the host network sees the bridges and veths too: they would count traffic twice
+        assertTrue(charts.get(2).parts().getFirst().query().contains(
+                "interface!~\"lo|veth.*|br-.*|docker.*|virbr.*\""), charts.get(2).parts().getFirst().query());
     }
 
     @Test

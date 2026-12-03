@@ -395,9 +395,9 @@ prom('prom-container-cpu', QR, r'.*rate\(container_cpu_usage_seconds_total\{' + 
      [({SVC: 'app'}, lambda i: round(0.2 + 0.02 * i, 3)), ({SVC: 'db'}, 0.05)])
 prom('prom-container-memory', QR, r'.*container_memory_working_set_bytes\{' + SHOP_SEL + r'\}.*', 'matrix',
      [({SVC: 'app'}, lambda i: 180_000_000 + 2_000_000 * i), ({SVC: 'db'}, 64_000_000)])
-prom('prom-container-rx', QR, r'.*container_network_receive_bytes_total\{' + SHOP_SEL + r'\}.*', 'matrix',
+prom('prom-container-rx', QR, r'.*container_network_receive_bytes_total\{' + SHOP_SEL + r',interface!~[^}]*\}.*', 'matrix',
      [({}, 12000)])
-prom('prom-container-tx', QR, r'.*container_network_transmit_bytes_total\{' + SHOP_SEL + r'\}.*', 'matrix',
+prom('prom-container-tx', QR, r'.*container_network_transmit_bytes_total\{' + SHOP_SEL + r',interface!~[^}]*\}.*', 'matrix',
      [({}, 3000)])
 # The declared metric: two series, the second with a gap and a NaN
 prom('prom-custom-requests', QR, r'sum by \(code\) \(rate\(shop_http_requests_total\[[0-9]+s\]\)\)', 'matrix',
@@ -432,8 +432,8 @@ prom('prom-instance-cpu', QR, r'sum by \(' + P + r'\) \(rate\(container_cpu_usag
      [({P: 'shop-web'}, lambda i: round(0.25 + 0.01 * i, 3)), ({P: 'docs-site'}, 0.01)])
 prom('prom-instance-memory', QR, r'sum by \(' + P + r'\) \(container_memory_working_set_bytes\{' + ALL + r'\}\)', 'matrix',
      [({P: 'shop-web'}, 250_000_000), ({P: 'docs-site'}, 20_000_000)])
-prom('prom-instance-rx', QR, r'.*container_network_receive_bytes_total\{' + ALL + r'\}.*', 'matrix', [({}, 15000)])
-prom('prom-instance-tx', QR, r'.*container_network_transmit_bytes_total\{' + ALL + r'\}.*', 'matrix', [({}, 3500)])
+prom('prom-instance-rx', QR, r'.*container_network_receive_bytes_total\{' + ALL + r',interface!~[^}]*\}.*', 'matrix', [({}, 15000)])
+prom('prom-instance-tx', QR, r'.*container_network_transmit_bytes_total\{' + ALL + r',interface!~[^}]*\}.*', 'matrix', [({}, 3500)])
 # ... and only the projects of a tenant limited to repositories (shop-team: shop-web)
 prom('prom-instance-cpu-shop', QR, r'sum by \(' + P + r'\) \(rate\(container_cpu_usage_seconds_total\{' + H + ','
      + P + r'=~"shop-web"\}\[.*', 'matrix', [({P: 'shop-web'}, 0.3)])

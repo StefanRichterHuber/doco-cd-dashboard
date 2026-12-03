@@ -89,6 +89,11 @@ public class PrometheusMetrics {
     static final String PSEUDO_FS = "tmpfs|overlay|squashfs|nsfs|ramfs|devtmpfs|autofs|fuse.lxcfs";
     /** Network devices of the host itself, not containers or bridges. */
     static final String PSEUDO_NET = "lo|veth.*|br-.*|docker.*|virbr.*";
+    /**
+     * The interfaces a container's network sum counts: a container on the host network (network_mode: host) sees all
+     * the host's interfaces, and its bridges and veths would count the other containers' traffic again.
+     */
+    static final String CONTAINER_NET = "interface!~" + PromQL.quote(PSEUDO_NET);
 
     private final PrometheusClient client;
 
@@ -121,9 +126,11 @@ public class PrometheusMetrics {
                 new ChartSpec("memory", "Memory", "bytes", List.of(new Part(byService
                         + "(" + PromQL.selector("container_memory_working_set_bytes", labels) + ")", service)), null),
                 new ChartSpec("network", "Network", "bytes/s", List.of(
-                        new Part("sum(rate(" + PromQL.selector("container_network_receive_bytes_total", labels)
+                        new Part("sum(rate("
+                                + PromQL.selector("container_network_receive_bytes_total", labels, CONTAINER_NET)
                                 + window + "))", "received"),
-                        new Part("sum(rate(" + PromQL.selector("container_network_transmit_bytes_total", labels)
+                        new Part("sum(rate("
+                                + PromQL.selector("container_network_transmit_bytes_total", labels, CONTAINER_NET)
                                 + window + "))", "sent")), null));
     }
 
@@ -146,9 +153,9 @@ public class PrometheusMetrics {
                         null),
                 new ChartSpec("network", "Network of all containers", "bytes/s", List.of(
                         new Part("sum(rate(" + PromQL.selector("container_network_receive_bytes_total", p.labels(),
-                                matcher) + window + "))", "received"),
+                                matcher, CONTAINER_NET) + window + "))", "received"),
                         new Part("sum(rate(" + PromQL.selector("container_network_transmit_bytes_total", p.labels(),
-                                matcher) + window + "))", "sent")), null));
+                                matcher, CONTAINER_NET) + window + "))", "sent")), null));
     }
 
     /** CPU, memory, load and network of the Docker host (node-exporter). */
@@ -238,8 +245,8 @@ public class PrometheusMetrics {
         PrometheusDef p = def.prometheus().orElseThrow();
         String[] any = { p.projectLabel() + "!=\"\"" };
         String by = "sum by (" + p.projectLabel() + ") ";
-        var cpu = client.query(def, by + "(rate(" + PromQL.selector("container_cpu_usage_seconds_total", p.labels(), any)
-                + "[2m]))", now);
+        var cpu = client.query(def,
+                by + "(rate(" + PromQL.selector("container_cpu_usage_seconds_total", p.labels(), any) + "[2m]))", now);
         var memory = client.query(def, by + "(" + PromQL.selector("container_memory_working_set_bytes", p.labels(), any)
                 + ")", now);
         Matrix c = cpu.join();

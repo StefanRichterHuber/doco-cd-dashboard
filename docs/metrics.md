@@ -146,5 +146,8 @@ services:
 
 ## Limits
 
+- Network sums leave out loopback, bridges and veths (`lo`, `br-*`, `veth*`, `docker*`, `virbr*`). A container on
+  the host network (`network_mode: host`) still shows the traffic of the host's real interfaces, not only its own.
+
 - Container and host metrics cover the instance's first Docker context: the host the labels describe.
 - Swarm stacks have no metrics yet.
