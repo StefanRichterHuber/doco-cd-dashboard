@@ -140,6 +140,9 @@ public interface DashboardConfig {
 
         /** Labels that mark the instance's series and alerts: name=value pairs separated by commas. */
         Optional<String> prometheusLabels();
+
+        /** Names of the container metrics' project and service labels: project=...,service=... (both optional). */
+        Optional<String> prometheusContainerLabels();
     }
 
     /** What the dashboard shows from container labels and ports (links, badges, job schedules). */
@@ -210,7 +213,8 @@ public interface DashboardConfig {
 
     /**
      * A Prometheus-compatible API (Prometheus, VictoriaMetrics with vmalert, Mimir, Thanos): alerts from
-     * /api/v1/alerts. Shared by several instances, labels tell which series and alerts belong to this one.
+     * /api/v1/alerts, container and host metrics from /api/v1/query(_range). Shared by several instances, labels
+     * tell which series and alerts belong to this one.
      */
     interface Prometheus {
         /** Base URL, e.g. http://prometheus:9090. */
@@ -218,7 +222,22 @@ public interface DashboardConfig {
 
         /** Label values every series and alert of this instance's host has, e.g. host: fileserver. */
         Map<String, String> labels();
+
+        /** Names of the labels that carry a container's Compose project and service (cAdvisor's by default). */
+        ContainerLabels containerLabels();
     }
+
+    interface ContainerLabels {
+        @WithDefault(DEFAULT_PROJECT_LABEL)
+        String project();
+
+        @WithDefault(DEFAULT_SERVICE_LABEL)
+        String service();
+    }
+
+    /** cAdvisor's names for the Compose labels (with --whitelisted_container_labels). */
+    String DEFAULT_PROJECT_LABEL = "container_label_com_docker_compose_project";
+    String DEFAULT_SERVICE_LABEL = "container_label_com_docker_compose_service";
 
     enum SwarmMode {
         AUTO,

@@ -111,6 +111,11 @@ mapping('alpha-project-shop', 'GET', urlPath='/alpha/v1/api/project/shop-web', r
          # reactions to alerts; deploy is not allowed, other-job is not a job of this project
          'doco-cd-dashboard.on-alert.LogErrorsSustained': 'issue, restart, job:shop-web-backup-1, deploy, job:other-job',
          'doco-cd-dashboard.on-alert.LogCrash': 'recreate, issue:missing-template',
+         # metrics the project declares (docs/metrics.md); Bad_ID is not a valid id
+         'doco-cd-dashboard.metric.requests.query': 'sum by (code) (rate(shop_http_requests_total[$__rate_interval]))',
+         'doco-cd-dashboard.metric.requests.title': 'Requests',
+         'doco-cd-dashboard.metric.requests.legend': 'HTTP {{code}}',
+         'doco-cd-dashboard.metric.Bad_ID': 'up',
          'com.centurylinklabs.watchtower.enable': 'false',
          # Traefik: an http router that redirects and an https router behind an IP allowlist and auth from a file
          'traefik.enable': 'true',
@@ -129,7 +134,9 @@ mapping('alpha-project-shop', 'GET', urlPath='/alpha/v1/api/project/shop-web', r
     {'ID': 'c2', 'Name': 'shop-web-db-1', 'Image': 'postgres:17', 'Project': 'shop-web', 'Service': 'db', 'State': 'running',
      'Status': 'Up 2 days', 'Health': '', 'ExitCode': 0, 'Networks': ['shop-web_default'],
      'Labels': labels(SHOP, SHOP_SHA, 'shop-web', {'com.docker.compose.service': 'db',
-                                                   'doco-cd-dashboard.on-alert.LogErrorsSustained': 'issue'})},
+                                                   'doco-cd-dashboard.on-alert.LogErrorsSustained': 'issue',
+                                                   'doco-cd-dashboard.metric.connections': 'pg_stat_activity_count{datname="shop"}',
+                                                   'doco-cd-dashboard.metric.connections.unit': 'count'})},
     # scheduled job container whose last run failed (see the shop-web-backup-1 job)
     {'ID': 'c5', 'Name': 'shop-web-backup-1', 'Image': 'postgres:17', 'Project': 'shop-web', 'Service': 'backup', 'State': 'exited',
      'Status': 'Exited (1) 1 hour ago', 'Health': '', 'ExitCode': 1, 'Networks': ['shop-web_default'],
@@ -355,5 +362,86 @@ mapping('gitea-edit', 'PATCH', urlPathPattern=G + '/issues/[0-9]+', req_headers=
         json_body=gitea_issue(12, 'edited', 'open', 'body'))
 mapping('gitea-comment', 'POST', urlPathPattern=G + '/issues/[0-9]+/comments', req_headers=issue_token, status=201,
         json_body={'id': 100, 'body': 'comment'})
+
+# ---------------- alpha's Prometheus: metrics (/api/v1/query_range, /api/v1/query) ----------------
+# Points every 5 minutes over the last 50 minutes, so they fall on the columns of the 1h and 6h ranges. Times are
+# numbers (unix seconds) and values strings, as Prometheus writes them. Matched on the PromQL the dashboard builds,
+# so a query without the instance's labels finds no mapping and gets the empty answer at the end.
+QR = '/alpha-prometheus/api/v1/query_range'
+Q = '/alpha-prometheus/api/v1/query'
+def unix(offset):
+    return "{{now offset='%s' format='unix'}}" % offset
+def points(value):
+    """value: number, or a function of the point's index (0 = oldest) returning a number or None (gap) or 'NaN'."""
+    out = []
+    for i, minutes in enumerate(range(50, -1, -5)):
+        v = value(i) if callable(value) else value
+        if v is not None:
+            out.append('[%s,"%s"]' % (unix('-%d minutes' % minutes), v))
+    return '[' + ','.join(out) + ']'
+def prom_body(result_type, series):
+    if result_type == 'matrix':
+        result = ','.join('{"metric":%s,"values":%s}' % (json.dumps(m), points(v)) for m, v in series)
+    else:
+        result = ','.join('{"metric":%s,"value":[%s,"%s"]}' % (json.dumps(m), unix('0 seconds'), v) for m, v in series)
+    return '{"status":"success","data":{"resultType":"%s","result":[%s]}}' % (result_type, result)
+def prom(name, path, pattern, result_type, series, priority=4):
+    mapping(name, 'GET', urlPath=path, template=True, priority=priority,
+            query={'query': {'matches': pattern}}, body=prom_body(result_type, series))
+H = 'host="alpha-host"'
+SVC = 'container_label_com_docker_compose_service'
+SHOP_SEL = H + ',container_label_com_docker_compose_project="shop-web"'
+prom('prom-container-cpu', QR, r'.*rate\(container_cpu_usage_seconds_total\{' + SHOP_SEL + r'\}.*', 'matrix',
+     [({SVC: 'app'}, lambda i: round(0.2 + 0.02 * i, 3)), ({SVC: 'db'}, 0.05)])
+prom('prom-container-memory', QR, r'.*container_memory_working_set_bytes\{' + SHOP_SEL + r'\}.*', 'matrix',
+     [({SVC: 'app'}, lambda i: 180_000_000 + 2_000_000 * i), ({SVC: 'db'}, 64_000_000)])
+prom('prom-container-rx', QR, r'.*container_network_receive_bytes_total\{' + SHOP_SEL + r'\}.*', 'matrix',
+     [({}, 12000)])
+prom('prom-container-tx', QR, r'.*container_network_transmit_bytes_total\{' + SHOP_SEL + r'\}.*', 'matrix',
+     [({}, 3000)])
+# The declared metric: two series, the second with a gap and a NaN
+prom('prom-custom-requests', QR, r'sum by \(code\) \(rate\(shop_http_requests_total\[[0-9]+s\]\)\)', 'matrix',
+     [({'code': '200'}, 4.5), ({'code': '500'}, lambda i: None if i == 3 else 'NaN' if i == 4 else 0.2)])
+prom('prom-host-cpu', QR, r'100 \* \(1 - avg\(rate\(node_cpu_seconds_total\{' + H + r',mode="idle"\}.*', 'matrix',
+     [({}, lambda i: 20 + i)])
+prom('prom-host-memory-used', QR, r'.*node_memory_MemAvailable_bytes\{' + H + r'\}.*', 'matrix',
+     [({}, 2_500_000_000)], priority=3)
+prom('prom-host-memory-total', QR, r'sum\(node_memory_MemTotal_bytes\{' + H + r'\}\)', 'matrix',
+     [({}, 8_000_000_000)])
+for n_, v in (('1', 0.8), ('5', 0.6), ('15', 0.5)):
+    prom('prom-host-load' + n_, QR, r'sum\(node_load' + n_ + r'\{' + H + r'\}\)', 'matrix', [({}, v)])
+prom('prom-host-cores', QR, r'count\(node_cpu_seconds_total\{' + H + r',mode="idle"\}\)', 'matrix', [({}, 4)])
+prom('prom-host-rx', QR, r'.*node_network_receive_bytes_total\{' + H + r',device!~.*', 'matrix', [({}, 250000)])
+prom('prom-host-tx', QR, r'.*node_network_transmit_bytes_total\{' + H + r',device!~.*', 'matrix', [({}, 40000)])
+prom('prom-host-uptime', Q, r'max\(node_time_seconds\{' + H + r'\} - node_boot_time_seconds\{' + H + r'\}\)',
+     'vector', [({}, 864000)])
+FS = lambda mp, dev: {'mountpoint': mp, 'device': dev, 'fstype': 'ext4'}
+prom('prom-host-fs-size', Q, r'.*node_filesystem_size_bytes\{' + H + r',fstype!~.*', 'vector',
+     [(FS('/', '/dev/sda1'), 100_000_000_000), (FS('/data', '/dev/sdb1'), 2_000_000_000_000)])
+prom('prom-host-fs-avail', Q, r'.*node_filesystem_avail_bytes\{' + H + r',fstype!~.*', 'vector',
+     [(FS('/', '/dev/sda1'), 60_000_000_000), (FS('/data', '/dev/sdb1'), 140_000_000_000)])
+# Current usage per project: shop-web and docs-site, and old-thing, which doco-cd does not run (must not show)
+P = 'container_label_com_docker_compose_project'
+prom('prom-usage-cpu', Q, r'sum by \(' + P + r'\) \(rate\(container_cpu_usage_seconds_total\{' + H + ',' + P + r'!=""\}.*',
+     'vector', [({P: 'shop-web'}, 0.31), ({P: 'docs-site'}, 0.01), ({P: 'old-thing'}, 1.5)])
+prom('prom-usage-memory', Q, r'sum by \(' + P + r'\) \(container_memory_working_set_bytes\{' + H + ',' + P + r'!=""\}.*',
+     'vector', [({P: 'shop-web'}, 250_000_000), ({P: 'docs-site'}, 20_000_000), ({P: 'old-thing'}, 9_000_000)])
+# The instance's containers by project: all Compose projects (tenants without a repository limit) ...
+ALL = H + ',' + P + '!=""'
+prom('prom-instance-cpu', QR, r'sum by \(' + P + r'\) \(rate\(container_cpu_usage_seconds_total\{' + ALL + r'\}\[.*', 'matrix',
+     [({P: 'shop-web'}, lambda i: round(0.25 + 0.01 * i, 3)), ({P: 'docs-site'}, 0.01)])
+prom('prom-instance-memory', QR, r'sum by \(' + P + r'\) \(container_memory_working_set_bytes\{' + ALL + r'\}\)', 'matrix',
+     [({P: 'shop-web'}, 250_000_000), ({P: 'docs-site'}, 20_000_000)])
+prom('prom-instance-rx', QR, r'.*container_network_receive_bytes_total\{' + ALL + r'\}.*', 'matrix', [({}, 15000)])
+prom('prom-instance-tx', QR, r'.*container_network_transmit_bytes_total\{' + ALL + r'\}.*', 'matrix', [({}, 3500)])
+# ... and only the projects of a tenant limited to repositories (shop-team: shop-web)
+prom('prom-instance-cpu-shop', QR, r'sum by \(' + P + r'\) \(rate\(container_cpu_usage_seconds_total\{' + H + ','
+     + P + r'=~"shop-web"\}\[.*', 'matrix', [({P: 'shop-web'}, 0.3)])
+
+# Anything else: no series, as Prometheus answers for a query that matches nothing
+mapping('prom-empty-range', 'GET', urlPath=QR, priority=9,
+        json_body={'status': 'success', 'data': {'resultType': 'matrix', 'result': []}})
+mapping('prom-empty-instant', 'GET', urlPath=Q, priority=9,
+        json_body={'status': 'success', 'data': {'resultType': 'vector', 'result': []}})
 
 print(n, 'mappings')

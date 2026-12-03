@@ -127,6 +127,13 @@ export class ProjectPage extends LiveElement<ProjectView> {
                 : undefined}></dcd-alerts>
           </wa-card>`
         : nothing}
+      ${d.metrics.containers || d.metrics.custom.length
+        ? html`<wa-card>
+            <h2>Metrics</h2>
+            <dcd-resources-panel kind="project" tenant=${this.tenant} instance=${this.instance} project=${p.name}
+              context=${p.context}></dcd-resources-panel>
+          </wa-card>`
+        : nothing}
       <wa-card>
         <h2>Containers</h2>
         ${p.containers.length === 0

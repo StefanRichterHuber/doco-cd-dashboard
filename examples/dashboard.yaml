@@ -32,11 +32,15 @@ dashboard:
       logs:
         url: http://victorialogs:9428
         host: prod-docker-1
-      # Optional: this host's alerts from a Prometheus-compatible API, shown on their projects (docs/alerts.md)
+      # Optional: this host's alerts from a Prometheus-compatible API, shown on their projects (docs/alerts.md),
+      # and its container (cAdvisor) and host (node-exporter) metrics (docs/metrics.md)
       prometheus:
         url: http://prometheus:9090
-        labels:              # label values every alert of this host carries
+        labels:              # label values every alert and series of this host carries
           host: prod-docker-1
+        # container-labels:  # only if your Prometheus renames cAdvisor's Compose labels
+        #   project: container_label_com_docker_compose_project
+        #   service: container_label_com_docker_compose_service
       # Optional: where published ports are reachable, for their links. Default: the host of url, none when it is
       # a single-label name such as http://doco-cd.
       published-host: docker-1.example.com

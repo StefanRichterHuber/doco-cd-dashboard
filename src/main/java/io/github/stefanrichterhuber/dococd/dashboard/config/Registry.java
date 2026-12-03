@@ -64,8 +64,16 @@ public class Registry {
     public record LogsDef(URI url, String host) {
     }
 
-    /** A Prometheus-compatible API and the label values that mark this instance's series and alerts. */
-    public record PrometheusDef(URI url, Map<String, String> labels) {
+    /**
+     * A Prometheus-compatible API, the label values that mark this instance's series and alerts, and the names of the
+     * labels that carry a container's Compose project and service.
+     */
+    public record PrometheusDef(URI url, Map<String, String> labels, String projectLabel, String serviceLabel) {
+
+        /** With cAdvisor's label names. */
+        public PrometheusDef(URI url, Map<String, String> labels) {
+            this(url, labels, DashboardConfig.DEFAULT_PROJECT_LABEL, DashboardConfig.DEFAULT_SERVICE_LABEL);
+        }
     }
 
     public record RepoDef(String id, String name, String url, String repoName, Optional<String> reference,
@@ -176,7 +184,8 @@ public class Registry {
         new TreeMap<>(config.instances()).forEach((id, i) -> {
             String where = "dashboard.instances." + id;
             Optional<LogsSpec> logs = i.logs().map(l -> new LogsSpec(l.url(), l.host()));
-            Optional<PrometheusSpec> prometheus = i.prometheus().map(p -> new PrometheusSpec(p.url(), p.labels()));
+            Optional<PrometheusSpec> prometheus = i.prometheus().map(p -> new PrometheusSpec(p.url(), p.labels(),
+                    p.containerLabels().project(), p.containerLabels().service()));
             result.put(id, instance(id, i.name().orElse(id), where, i.url(), i.apiKey(), i.apiKeyFile(),
                     i.metricsUrl(), logs, prometheus, i.publishedHost(), i.contexts(), i.swarm(), i.timeout(),
                     i.actionTimeout(), i.tls().insecure(), i.tls().trustStore(), i.tls().trustStorePassword(),
@@ -190,8 +199,17 @@ public class Registry {
                         + ENV_INSTANCE + "'; use one of them");
             } else {
                 Optional<LogsSpec> logs = env.logsUrl().map(u -> new LogsSpec(u, env.logsHost()));
-                Optional<PrometheusSpec> prometheus = env.prometheusUrl().map(u -> new PrometheusSpec(u,
-                        labelList(env.prometheusLabels().orElse(""), where + ": DOCO_CD_PROMETHEUS_LABELS", problems)));
+                Optional<PrometheusSpec> prometheus = env.prometheusUrl().map(u -> {
+                    Map<String, String> names = labelList(env.prometheusContainerLabels().orElse(""),
+                            where + ": DOCO_CD_PROMETHEUS_CONTAINER_LABELS", problems);
+                    names.keySet().stream().filter(k -> !k.equals("project") && !k.equals("service"))
+                            .forEach(k -> problems.add(where + ": DOCO_CD_PROMETHEUS_CONTAINER_LABELS knows project "
+                                    + "and service, not " + k));
+                    return new PrometheusSpec(u, labelList(env.prometheusLabels().orElse(""),
+                            where + ": DOCO_CD_PROMETHEUS_LABELS", problems),
+                            names.getOrDefault("project", DashboardConfig.DEFAULT_PROJECT_LABEL),
+                            names.getOrDefault("service", DashboardConfig.DEFAULT_SERVICE_LABEL));
+                });
                 result.put(ENV_INSTANCE, instance(ENV_INSTANCE, ENV_INSTANCE, where, env.url().get(), env.apiKey(),
                         Optional.empty(), env.metricsUrl(), logs, prometheus, env.publishedHost(), List.of("default"),
                         SwarmMode.AUTO, Duration.ofSeconds(10), Duration.ofSeconds(120), false, Optional.empty(),
@@ -206,7 +224,8 @@ public class Registry {
     private record LogsSpec(String url, String host) {
     }
 
-    private record PrometheusSpec(String url, Map<String, String> labels) {
+    private record PrometheusSpec(String url, Map<String, String> labels, String projectLabel,
+            String serviceLabel) {
     }
 
     /** A Prometheus label name. */
@@ -246,7 +265,14 @@ public class Registry {
         Optional<PrometheusDef> prometheus = prometheusSpec.map(p -> {
             p.labels().keySet().stream().filter(n -> !LABEL_NAME.matcher(n).matches()).forEach(n -> problems
                     .add(where + ".prometheus.labels: '" + n + "' is not a valid label name"));
-            return new PrometheusDef(httpUrl(p.url(), where + ".prometheus.url", problems), Map.copyOf(p.labels()));
+            Map.of("project", p.projectLabel(), "service", p.serviceLabel()).forEach((k, n) -> {
+                if (!LABEL_NAME.matcher(n).matches()) {
+                    problems.add(where + ".prometheus.container-labels." + k + ": '" + n
+                            + "' is not a valid label name");
+                }
+            });
+            return new PrometheusDef(httpUrl(p.url(), where + ".prometheus.url", problems), Map.copyOf(p.labels()),
+                    p.projectLabel(), p.serviceLabel());
         });
         String key = secret(apiKey, apiKeyFile, where + ".api-key", problems);
         if (apiKey.isEmpty() && apiKeyFile.isEmpty() || key != null && key.isBlank()) {

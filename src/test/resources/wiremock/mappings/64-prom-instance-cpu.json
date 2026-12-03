@@ -1,0 +1,23 @@
+{
+  "name": "prom-instance-cpu",
+  "priority": 4,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-prometheus/api/v1/query_range",
+    "queryParameters": {
+      "query": {
+        "matches": "sum by \\(container_label_com_docker_compose_project\\) \\(rate\\(container_cpu_usage_seconds_total\\{host=\"alpha-host\",container_label_com_docker_compose_project!=\"\"\\}\\[.*"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":{\"container_label_com_docker_compose_project\": \"shop-web\"},\"values\":[[{{now offset='-50 minutes' format='unix'}},\"0.25\"],[{{now offset='-45 minutes' format='unix'}},\"0.26\"],[{{now offset='-40 minutes' format='unix'}},\"0.27\"],[{{now offset='-35 minutes' format='unix'}},\"0.28\"],[{{now offset='-30 minutes' format='unix'}},\"0.29\"],[{{now offset='-25 minutes' format='unix'}},\"0.3\"],[{{now offset='-20 minutes' format='unix'}},\"0.31\"],[{{now offset='-15 minutes' format='unix'}},\"0.32\"],[{{now offset='-10 minutes' format='unix'}},\"0.33\"],[{{now offset='-5 minutes' format='unix'}},\"0.34\"],[{{now offset='-0 minutes' format='unix'}},\"0.35\"]]},{\"metric\":{\"container_label_com_docker_compose_project\": \"docs-site\"},\"values\":[[{{now offset='-50 minutes' format='unix'}},\"0.01\"],[{{now offset='-45 minutes' format='unix'}},\"0.01\"],[{{now offset='-40 minutes' format='unix'}},\"0.01\"],[{{now offset='-35 minutes' format='unix'}},\"0.01\"],[{{now offset='-30 minutes' format='unix'}},\"0.01\"],[{{now offset='-25 minutes' format='unix'}},\"0.01\"],[{{now offset='-20 minutes' format='unix'}},\"0.01\"],[{{now offset='-15 minutes' format='unix'}},\"0.01\"],[{{now offset='-10 minutes' format='unix'}},\"0.01\"],[{{now offset='-5 minutes' format='unix'}},\"0.01\"],[{{now offset='-0 minutes' format='unix'}},\"0.01\"]]}]}}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

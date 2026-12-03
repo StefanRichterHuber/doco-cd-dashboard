@@ -1,0 +1,23 @@
+{
+  "name": "prom-usage-cpu",
+  "priority": 4,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-prometheus/api/v1/query",
+    "queryParameters": {
+      "query": {
+        "matches": "sum by \\(container_label_com_docker_compose_project\\) \\(rate\\(container_cpu_usage_seconds_total\\{host=\"alpha-host\",container_label_com_docker_compose_project!=\"\"\\}.*"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\":\"success\",\"data\":{\"resultType\":\"vector\",\"result\":[{\"metric\":{\"container_label_com_docker_compose_project\": \"shop-web\"},\"value\":[{{now offset='0 seconds' format='unix'}},\"0.31\"]},{\"metric\":{\"container_label_com_docker_compose_project\": \"docs-site\"},\"value\":[{{now offset='0 seconds' format='unix'}},\"0.01\"]},{\"metric\":{\"container_label_com_docker_compose_project\": \"old-thing\"},\"value\":[{{now offset='0 seconds' format='unix'}},\"1.5\"]}]}}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

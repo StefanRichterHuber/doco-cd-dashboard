@@ -1,0 +1,23 @@
+{
+  "name": "prom-container-cpu",
+  "priority": 4,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-prometheus/api/v1/query_range",
+    "queryParameters": {
+      "query": {
+        "matches": ".*rate\\(container_cpu_usage_seconds_total\\{host=\"alpha-host\",container_label_com_docker_compose_project=\"shop-web\"\\}.*"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\":\"success\",\"data\":{\"resultType\":\"matrix\",\"result\":[{\"metric\":{\"container_label_com_docker_compose_service\": \"app\"},\"values\":[[{{now offset='-50 minutes' format='unix'}},\"0.2\"],[{{now offset='-45 minutes' format='unix'}},\"0.22\"],[{{now offset='-40 minutes' format='unix'}},\"0.24\"],[{{now offset='-35 minutes' format='unix'}},\"0.26\"],[{{now offset='-30 minutes' format='unix'}},\"0.28\"],[{{now offset='-25 minutes' format='unix'}},\"0.3\"],[{{now offset='-20 minutes' format='unix'}},\"0.32\"],[{{now offset='-15 minutes' format='unix'}},\"0.34\"],[{{now offset='-10 minutes' format='unix'}},\"0.36\"],[{{now offset='-5 minutes' format='unix'}},\"0.38\"],[{{now offset='-0 minutes' format='unix'}},\"0.4\"]]},{\"metric\":{\"container_label_com_docker_compose_service\": \"db\"},\"values\":[[{{now offset='-50 minutes' format='unix'}},\"0.05\"],[{{now offset='-45 minutes' format='unix'}},\"0.05\"],[{{now offset='-40 minutes' format='unix'}},\"0.05\"],[{{now offset='-35 minutes' format='unix'}},\"0.05\"],[{{now offset='-30 minutes' format='unix'}},\"0.05\"],[{{now offset='-25 minutes' format='unix'}},\"0.05\"],[{{now offset='-20 minutes' format='unix'}},\"0.05\"],[{{now offset='-15 minutes' format='unix'}},\"0.05\"],[{{now offset='-10 minutes' format='unix'}},\"0.05\"],[{{now offset='-5 minutes' format='unix'}},\"0.05\"],[{{now offset='-0 minutes' format='unix'}},\"0.05\"]]}]}}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

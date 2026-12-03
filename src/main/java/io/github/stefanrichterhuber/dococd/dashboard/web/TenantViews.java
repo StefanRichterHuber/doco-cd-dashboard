@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -11,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -41,7 +43,11 @@ import io.github.stefanrichterhuber.dococd.dashboard.monitor.ProjectRow;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.Section;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.SnapshotStore;
 import io.github.stefanrichterhuber.dococd.dashboard.prometheus.AlertsMonitor;
+import io.github.stefanrichterhuber.dococd.dashboard.prometheus.CustomMetrics;
+import io.github.stefanrichterhuber.dococd.dashboard.prometheus.CustomMetrics.CustomMetric;
 import io.github.stefanrichterhuber.dococd.dashboard.prometheus.PrometheusClient.Alert;
+import io.github.stefanrichterhuber.dococd.dashboard.prometheus.PrometheusMetrics;
+import io.github.stefanrichterhuber.dococd.dashboard.prometheus.PrometheusMetrics.ChartSpec;
 import io.github.stefanrichterhuber.dococd.dashboard.security.Role;
 import io.github.stefanrichterhuber.dococd.dashboard.security.TenantAccess;
 import io.github.stefanrichterhuber.dococd.dashboard.security.TenantAccess.Access;
@@ -64,6 +70,9 @@ import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Me;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Metrics;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Overview;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.ProjectView;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.ProjectMetricsInfo;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.HostMetrics;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Resources;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.RepoView;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Repos;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.RunRow;
@@ -92,12 +101,14 @@ public class TenantViews {
     private final InstanceMonitor monitor;
     private final LogsClient logs;
     private final AlertsMonitor alerts;
+    private final PrometheusMetrics prometheus;
 
     @Inject
     public TenantViews(Registry registry, TenantAccess access, SnapshotStore snapshots, GitRepoProbe git,
             MetricsStore metrics, DocoCdClients clients, InstanceMonitor monitor, LogsClient logs,
-            AlertsMonitor alerts) {
+            AlertsMonitor alerts, PrometheusMetrics prometheus) {
         this.alerts = alerts;
+        this.prometheus = prometheus;
         this.registry = registry;
         this.access = access;
         this.snapshots = snapshots;
@@ -182,7 +193,8 @@ public class TenantViews {
                 hasProjects ? (int) projects.stream().filter(ProjectRow::healthy).count() : null,
                 s.stacks().data() == null ? null : stacks(t, s).size(), hasJobs ? jobs.size() : null,
                 hasJobs ? (int) jobs.stream().filter(TenantViews::jobFailing).count() : null, failed24h, last,
-                def.metricsUrl().isPresent());
+                def.metricsUrl().isPresent(), def.prometheus().isPresent() && !t.restricted(),
+                def.prometheus().isPresent());
     }
 
     private static int zeroIfNull(Integer value) {
@@ -274,9 +286,9 @@ public class TenantViews {
         }
         var state = alerts.get(def.id());
         Set<String> known = nonNull(s.projects().data()).stream().map(ProjectRow::name)
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
         Set<String> visible = projects(t, s).stream().map(ProjectRow::name)
-                .collect(java.util.stream.Collectors.toSet());
+                .collect(Collectors.toSet());
         List<Alert> host = t.restricted() ? List.of()
                 : state.alerts().stream().filter(x -> x.project() == null || !known.contains(x.project())).toList();
         Map<String, List<Alert>> projects = new java.util.TreeMap<>();
@@ -320,7 +332,120 @@ public class TenantViews {
         return new ProjectView(ref(a), can(a), new InstanceRef(def.id(), def.name()), row, live, error, runs,
                 logsAvailable(def, ctx),
                 new ProjectAlerts(all.configured(), all.error(), all.projects().getOrDefault(name, List.of())),
-                registry.repositoryNamed(row.repository()).flatMap(RepoDef::issues).isPresent());
+                registry.repositoryNamed(row.repository()).flatMap(RepoDef::issues).isPresent(),
+                metricsInfo(t, def, row));
+    }
+
+    // ---- metrics from the instance's Prometheus connection ----
+
+    /** What metrics the project page offers; see {@link ProjectMetricsInfo}. */
+    ProjectMetricsInfo metricsInfo(TenantDef t, InstanceDef def, ProjectRow row) {
+        if (def.prometheus().isEmpty()) {
+            return ProjectMetricsInfo.NONE;
+        }
+        return new ProjectMetricsInfo(def.contexts().getFirst().equals(row.context()),
+                customMetrics(t, row).stream().map(CustomMetric::id).toList());
+    }
+
+    /** The metrics the project declares in its labels; none for tenants limited to repositories. */
+    private List<CustomMetric> customMetrics(TenantDef t, ProjectRow row) {
+        if (t.restricted()) {
+            return List.of();
+        }
+        return CustomMetrics.parse(row.containers().stream()
+                .map(c -> new CustomMetrics.ServiceLabels(c.service() == null ? c.name() : c.service(), c.labels()))
+                .toList(), registry::masked);
+    }
+
+    static PrometheusMetrics.Range metricsRange(String range) {
+        String r = range == null || range.isBlank() ? "6h" : range;
+        PrometheusMetrics.Range result = PrometheusMetrics.RANGES.get(r);
+        if (result == null) {
+            throw new BadRequestException("Unknown range " + range + "; one of " + PrometheusMetrics.RANGES.keySet());
+        }
+        return result;
+    }
+
+    /** A project's container charts and the charts it declares; 404 when the tenant cannot see it or it has none. */
+    public PrometheusMetrics.Charts projectMetrics(Access a, String instanceId, String project, String context,
+            String range) {
+        TenantDef t = a.tenant();
+        InstanceDef def = access.instance(instanceId);
+        String ctx = context == null || context.isBlank() ? def.contexts().getFirst() : context;
+        ProjectRow row = projects(t, snapshots.get(instanceId)).stream()
+                .filter(p -> p.name().equals(project) && p.context().equals(ctx)).findFirst()
+                .orElseThrow(NotFoundException::new);
+        ProjectMetricsInfo info = metricsInfo(t, def, row);
+        if (!info.containers() && info.custom().isEmpty()) {
+            throw new NotFoundException();
+        }
+        PrometheusMetrics.Range r = metricsRange(range);
+        List<ChartSpec> specs = new ArrayList<>();
+        if (info.containers()) {
+            specs.addAll(PrometheusMetrics.containerCharts(def.prometheus().get(), project, r.rateWindow()));
+        }
+        customMetrics(t, row).forEach(m -> specs.add(PrometheusMetrics.customChart(m, r.rateWindow())));
+        return prometheus.charts(def, specs, r, Instant.now());
+    }
+
+    /** The Docker host's charts, uptime and filesystems; 404 for tenants limited to repositories. */
+    public HostMetrics hostMetrics(Access a, String instanceId, String range) {
+        InstanceDef def = access.instance(instanceId);
+        if (def.prometheus().isEmpty() || a.tenant().restricted()) {
+            throw new NotFoundException();
+        }
+        PrometheusMetrics.Range r = metricsRange(range);
+        Instant now = Instant.now();
+        return new HostMetrics(prometheus.charts(def, PrometheusMetrics.hostCharts(def.prometheus().get(),
+                r.rateWindow()), r, now), prometheus.hostNow(def, now));
+    }
+
+    /** Current CPU and memory of the tenant's projects in the instance's first context. */
+    public Resources resources(Access a, String instanceId) {
+        InstanceDef def = access.instance(instanceId);
+        String ctx = def.contexts().getFirst();
+        if (def.prometheus().isEmpty()) {
+            return new Resources(ctx, Map.of(), null, null);
+        }
+        var usage = prometheus.usage(def, visibleProjects(a.tenant(), instanceId, ctx), Instant.now());
+        return new Resources(ctx, usage.projects(), total(usage.projects().values()), usage.error());
+    }
+
+    /** The sum of the projects' usage; a part none of them reports stays null. */
+    static PrometheusMetrics.Usage total(Collection<PrometheusMetrics.Usage> usages) {
+        if (usages.isEmpty()) {
+            return null;
+        }
+        Double cpu = usages.stream().map(PrometheusMetrics.Usage::cpu).filter(Objects::nonNull)
+                .reduce(Double::sum).orElse(null);
+        Double memory = usages.stream().map(PrometheusMetrics.Usage::memory).filter(Objects::nonNull)
+                .reduce(Double::sum).orElse(null);
+        return new PrometheusMetrics.Usage(cpu, memory);
+    }
+
+    /** Names of the tenant's projects in the given context of the instance. */
+    private Set<String> visibleProjects(TenantDef t, String instanceId, String ctx) {
+        return projects(t, snapshots.get(instanceId)).stream().filter(p -> p.context().equals(ctx))
+                .map(ProjectRow::name).collect(Collectors.toSet());
+    }
+
+    /**
+     * CPU and memory per project and the network of the instance's containers over time. A tenant limited to
+     * repositories gets its projects only; others all containers of Compose projects.
+     */
+    public PrometheusMetrics.Charts containerMetrics(Access a, String instanceId, String range) {
+        InstanceDef def = access.instance(instanceId);
+        if (def.prometheus().isEmpty()) {
+            throw new NotFoundException();
+        }
+        PrometheusMetrics.Range r = metricsRange(range);
+        Set<String> projects = a.tenant().restricted()
+                ? visibleProjects(a.tenant(), instanceId, def.contexts().getFirst()) : null;
+        if (projects != null && projects.isEmpty()) {
+            return prometheus.charts(def, List.of(), r, Instant.now());
+        }
+        return prometheus.charts(def, PrometheusMetrics.instanceCharts(def.prometheus().get(), projects,
+                r.rateWindow()), r, Instant.now());
     }
 
     // ---- logs of a project (VictoriaLogs) ----

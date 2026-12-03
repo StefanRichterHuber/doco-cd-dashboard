@@ -75,6 +75,10 @@
             "shop.db_password": "hunter2",
             "doco-cd-dashboard.on-alert.LogErrorsSustained": "issue, restart, job:shop-web-backup-1, deploy, job:other-job",
             "doco-cd-dashboard.on-alert.LogCrash": "recreate, issue:missing-template",
+            "doco-cd-dashboard.metric.requests.query": "sum by (code) (rate(shop_http_requests_total[$__rate_interval]))",
+            "doco-cd-dashboard.metric.requests.title": "Requests",
+            "doco-cd-dashboard.metric.requests.legend": "HTTP {{code}}",
+            "doco-cd-dashboard.metric.Bad_ID": "up",
             "com.centurylinklabs.watchtower.enable": "false",
             "traefik.enable": "true",
             "traefik.http.routers.shop.entrypoints": "http",
@@ -113,7 +117,9 @@
             "cd.doco.deployment.timestamp": "2026-12-02T09:15:00Z",
             "com.docker.compose.project": "shop-web",
             "com.docker.compose.service": "db",
-            "doco-cd-dashboard.on-alert.LogErrorsSustained": "issue"
+            "doco-cd-dashboard.on-alert.LogErrorsSustained": "issue",
+            "doco-cd-dashboard.metric.connections": "pg_stat_activity_count{datname=\"shop\"}",
+            "doco-cd-dashboard.metric.connections.unit": "count"
           }
         },
         {

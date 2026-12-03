@@ -6,6 +6,9 @@
 #
 # The two services marked "optional: logs" collect the container logs of this Docker host for the Logs card. Run
 # this file on the host doco-cd deploys to, or remove both services and DOCO_CD_LOGS_URL.
+# The two services marked "optional: metrics" measure CPU, memory and network of this host's containers for the
+# Metrics card and the projects table (docs/metrics.md). Remove both and the DOCO_CD_PROMETHEUS_* lines if you don't
+# want them, or point DOCO_CD_PROMETHEUS_URL at a Prometheus you already have.
 # Needs Docker Compose v2.23 or newer (inline configs). For logins with OpenID Connect, see the README.
 name: doco-cd-dashboard
 
@@ -28,6 +31,9 @@ services:
       # DOCO_CD_METRICS_URL: http://192.168.1.10:9120/metrics
       # Optional: logs
       DOCO_CD_LOGS_URL: http://victorialogs:9428
+      # Optional: metrics. The labels select this host's series; host must match the label in the prometheus config.
+      DOCO_CD_PROMETHEUS_URL: http://prometheus:9090
+      DOCO_CD_PROMETHEUS_LABELS: host=docker
 
   # Optional: logs. Stores the container logs of this host, 14 days.
   victorialogs:
@@ -51,7 +57,52 @@ services:
     depends_on:
       - victorialogs
 
+  # Optional: metrics. Keeps the container metrics of this host, 15 days.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - prometheus:/prometheus
+    configs:
+      - source: prometheus
+        target: /etc/prometheus/prometheus.yml
+    # ports: ["9090:9090"]   # Prometheus' web UI; it has no login of its own
+
+  # Optional: metrics. CPU, memory and network of every container on this host, labelled with its Compose project
+  # and service.
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.55.1
+    restart: unless-stopped
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=30s
+      - --enable_metrics=cpu,memory,network
+      # Only the Compose labels become series labels; all others would multiply the series
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro   # Docker's data root, if it lives elsewhere on your host
+
 configs:
+  prometheus:
+    # host: the value of DOCO_CD_PROMETHEUS_LABELS. For the host's own CPU, memory and disks (the Host tab), add
+    # node-exporter as in docs/metrics.md, with the same label.
+    content: |
+      scrape_configs:
+        - job_name: cadvisor
+          scrape_interval: 30s
+          static_configs:
+            - targets: ['cadvisor:8080']
+              labels:
+                host: docker
+
   vector:
     # The fields the dashboard expects (docs/logs.md). host must match DOCO_CD_LOGS_HOST (default "docker").
     content: |
@@ -110,3 +161,4 @@ configs:
 
 volumes:
   vlogs:
+  prometheus:

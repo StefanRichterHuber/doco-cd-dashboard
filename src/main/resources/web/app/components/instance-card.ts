@@ -1,16 +1,56 @@
-// An instance at a glance: connection, version, counts, last run.
+// An instance at a glance: connection, version, counts, last run and, with Prometheus, its containers' usage now.
 import { LitElement, css, html, nothing } from 'lit';
 import { shared } from './shared';
-import type { InstanceSummary } from '../api';
-import { TRIGGER_LABEL } from '../format';
+import { enc, get, type InstanceSummary, type Resources } from '../api';
+import { TRIGGER_LABEL, bytes, percent } from '../format';
 
 const UNKNOWN = html`<span class="muted">unknown</span>`;
 
 export class InstanceCard extends LitElement {
-  static properties = { instance: { attribute: false }, tenant: {} };
+  static properties = { instance: { attribute: false }, tenant: {}, total: { state: true } };
 
   declare instance: InstanceSummary;
   declare tenant: string;
+  declare total: Resources['total'] | null;
+  private loadedFor?: string;
+  private timer?: number;
+
+  constructor() {
+    super();
+    this.total = null;
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.timer = window.setInterval(() => this.loadUsage(), 60_000);
+  }
+
+  disconnectedCallback() {
+    window.clearInterval(this.timer);
+    super.disconnectedCallback();
+  }
+
+  updated() {
+    // The element may be reused for another instance: load again when the instance changes
+    const key = `${this.tenant}/${this.instance?.id}/${this.instance?.containerMetrics}`;
+    if (key !== this.loadedFor) {
+      this.loadedFor = key;
+      this.total = null;
+      this.loadUsage();
+    }
+  }
+
+  /** The current CPU and memory of all the instance's containers the tenant sees; nothing without Prometheus. */
+  private async loadUsage() {
+    const i = this.instance;
+    if (!i?.containerMetrics) return;
+    try {
+      const r = await get<Resources>(`api/t/${enc(this.tenant)}/i/${enc(i.id)}/resources`);
+      if (i.id === this.instance.id) this.total = r.total ?? null;
+    } catch {
+      this.total = null; // the card simply shows no usage row
+    }
+  }
 
   static styles = [
     shared,
@@ -62,6 +102,15 @@ export class InstanceCard extends LitElement {
         <dt>Projects</dt>
         <dd class="num">${i.projects == null ? UNKNOWN : html`${i.projectsHealthy} healthy of ${i.projects}`}</dd>
         ${i.swarm ? html`<dt>Swarm services</dt><dd class="num">${i.services ?? UNKNOWN}</dd>` : nothing}
+        ${this.total && (this.total.cpu != null || this.total.memory != null)
+          ? html`<dt>Containers</dt>
+              <dd class="num" title="All containers of the projects now; CPU 100 % = one core">
+                ${[this.total.cpu != null ? `CPU ${percent(this.total.cpu)}` : '',
+                  this.total.memory != null ? `Memory ${bytes(this.total.memory)}` : '']
+                  .filter((x) => x)
+                  .join(' · ')}
+              </dd>`
+          : nothing}
         <dt>Jobs</dt>
         <dd class="num">${i.jobs == null
           ? UNKNOWN

@@ -26,7 +26,8 @@ tenants). [examples/dashboard.yaml](../examples/dashboard.yaml) is a commented e
 | `DOCO_CD_METRICS_URL` | Optional: doco-cd's metrics endpoint, e.g. `http://doco-cd:9120/metrics` |
 | `DOCO_CD_PUBLISHED_HOST` | Optional: host for the port links (see `published-host` below) |
 | `DOCO_CD_LOGS_URL`, `DOCO_CD_LOGS_HOST` | Optional: VictoriaLogs URL and the `host` field of this host's logs (default `docker`); see [Logs](logs.md) |
-| `DOCO_CD_PROMETHEUS_URL`, `DOCO_CD_PROMETHEUS_LABELS` | Optional: Prometheus API for this host's alerts, and the labels that mark them (`host=my-host,env=prod`); see [Alerts](alerts.md) |
+| `DOCO_CD_PROMETHEUS_URL`, `DOCO_CD_PROMETHEUS_LABELS` | Optional: Prometheus API for this host's alerts and metrics, and the labels that mark them (`host=my-host,env=prod`); see [Alerts](alerts.md) and [Metrics](metrics.md) |
+| `DOCO_CD_PROMETHEUS_CONTAINER_LABELS` | Optional: other names for cAdvisor's project and service labels (`project=...,service=...`) |
 
 They can be combined with a `dashboard.yaml` that configures more instances, repositories or tenants.
 
@@ -119,8 +120,9 @@ All keys are under `dashboard:`.
 | `.metrics-url` | – | doco-cd's `METRICS_PORT` endpoint, e.g. `http://doco-cd:9120/metrics`; enables the Metrics tab and the version display |
 | `.logs.url` | – | VictoriaLogs base URL, e.g. `http://victorialogs:9428`; enables the Logs card of the projects (see [Logs](logs.md)) |
 | `.logs.host` | required with `.logs.url` | Value of the `host` field for this instance's host |
-| `.prometheus.url` | – | Prometheus-compatible API, e.g. `http://prometheus:9090`; shows this host's alerts (see [Alerts](alerts.md)) |
-| `.prometheus.labels` | – | Label values all of this host's alerts carry, e.g. `host: prod-docker-1` |
+| `.prometheus.url` | – | Prometheus-compatible API, e.g. `http://prometheus:9090`; shows this host's alerts and metrics (see [Alerts](alerts.md), [Metrics](metrics.md)) |
+| `.prometheus.labels` | – | Label values all of this host's alerts and series carry, e.g. `host: prod-docker-1` |
+| `.prometheus.container-labels.project`, `.service` | `container_label_com_docker_compose_project`, `..._service` | Labels with a container's Compose project and service (cAdvisor's names) |
 | `.contexts` | `[default]` | Docker contexts doco-cd manages on this host |
 | `.swarm` | `auto` | `auto`, `true` or `false`: whether to show stacks. `auto` asks doco-cd; after a "not a Swarm manager" answer it asks again only once an hour, since doco-cd logs each such answer as an error. `false` never asks |
 | `.timeout` / `.action-timeout` | `10s` / `120s` | For reading state / for actions |

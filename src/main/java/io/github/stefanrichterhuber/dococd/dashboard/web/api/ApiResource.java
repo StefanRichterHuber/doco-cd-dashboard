@@ -36,6 +36,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.web.ActionService;
 import io.github.stefanrichterhuber.dococd.dashboard.web.IssueService;
 import io.github.stefanrichterhuber.dococd.dashboard.web.TenantViews;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views;
+import io.github.stefanrichterhuber.dococd.dashboard.prometheus.PrometheusMetrics;
 import io.quarkus.security.Authenticated;
 import io.quarkus.security.identity.SecurityIdentity;
 import io.smallrye.mutiny.Multi;
@@ -120,6 +121,38 @@ public class ApiResource {
     public Views.ProjectView project(@PathParam("tenant") String tenant, @PathParam("instance") String instance,
             @PathParam("project") String project, @QueryParam("context") String context) {
         return views.project(viewer(tenant, instance), instance, project, context);
+    }
+
+    /** CPU, memory and network of a project's containers, and the metrics it declares (Prometheus). */
+    @GET
+    @Path("/t/{tenant}/i/{instance}/projects/{project}/metrics")
+    public PrometheusMetrics.Charts projectMetrics(@PathParam("tenant") String tenant,
+            @PathParam("instance") String instance, @PathParam("project") String project,
+            @QueryParam("context") String context, @QueryParam("range") String range) {
+        return views.projectMetrics(viewer(tenant, instance), instance, project, context, range);
+    }
+
+    /** CPU, memory, load, network, uptime and filesystems of the instance's Docker host (node-exporter). */
+    @GET
+    @Path("/t/{tenant}/i/{instance}/host-metrics")
+    public Views.HostMetrics hostMetrics(@PathParam("tenant") String tenant, @PathParam("instance") String instance,
+            @QueryParam("range") String range) {
+        return views.hostMetrics(viewer(tenant, instance), instance, range);
+    }
+
+    /** CPU and memory per project and the network of all containers over time (cAdvisor). */
+    @GET
+    @Path("/t/{tenant}/i/{instance}/container-metrics")
+    public PrometheusMetrics.Charts containerMetrics(@PathParam("tenant") String tenant,
+            @PathParam("instance") String instance, @QueryParam("range") String range) {
+        return views.containerMetrics(viewer(tenant, instance), instance, range);
+    }
+
+    /** Current CPU and memory per project (cAdvisor), and their sum, for the projects table and the overview. */
+    @GET
+    @Path("/t/{tenant}/i/{instance}/resources")
+    public Views.Resources resources(@PathParam("tenant") String tenant, @PathParam("instance") String instance) {
+        return views.resources(viewer(tenant, instance), instance);
     }
 
     /** Log lines of a project in a time window; level may repeat. */

@@ -1,0 +1,23 @@
+{
+  "name": "prom-host-fs-avail",
+  "priority": 4,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-prometheus/api/v1/query",
+    "queryParameters": {
+      "query": {
+        "matches": ".*node_filesystem_avail_bytes\\{host=\"alpha-host\",fstype!~.*"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\":\"success\",\"data\":{\"resultType\":\"vector\",\"result\":[{\"metric\":{\"mountpoint\": \"/\", \"device\": \"/dev/sda1\", \"fstype\": \"ext4\"},\"value\":[{{now offset='0 seconds' format='unix'}},\"60000000000\"]},{\"metric\":{\"mountpoint\": \"/data\", \"device\": \"/dev/sdb1\", \"fstype\": \"ext4\"},\"value\":[{{now offset='0 seconds' format='unix'}},\"140000000000\"]}]}}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}
