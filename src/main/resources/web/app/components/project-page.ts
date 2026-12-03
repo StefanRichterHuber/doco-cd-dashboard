@@ -2,7 +2,7 @@
 import { css, html, nothing } from 'lit';
 import { LiveElement } from './live-element';
 import { containerBadge, projectBadge, shared } from './shared';
-import { enc, query, type ProjectView } from '../api';
+import { enc, query, type Annotation, type Container, type ProjectView } from '../api';
 import type { LiveEvent } from '../live';
 import { dateTime, sha } from '../format';
 import { deleteProject, projectAction } from './actions';
@@ -37,6 +37,12 @@ export class ProjectPage extends LiveElement<ProjectView> {
       .labels td {
         padding: 2px var(--wa-space-s);
       }
+      tr.has-annotations > td {
+        border-bottom: none;
+      }
+      tr.annotations > td {
+        padding-top: 0;
+      }
     `,
   ];
 
@@ -58,6 +64,11 @@ export class ProjectPage extends LiveElement<ProjectView> {
       if (action === 'delete') window.location.href = `t/${this.tenant}/i/${this.instance}`;
       else this.reload();
     }
+  }
+
+  /** The container's annotations derived from a label, for the label table. */
+  private fromLabel(c: Container, label: string): Annotation[] {
+    return (c.annotations ?? []).filter((a) => a.labels?.includes(label));
   }
 
   render() {
@@ -92,6 +103,9 @@ export class ProjectPage extends LiveElement<ProjectView> {
           <dt>Repository</dt><dd>${p.repository ?? html`<span class="muted">not deployed by doco-cd</span>`}</dd>
           ${p.reference ? html`<dt>Reference</dt><dd>${p.reference}</dd>` : nothing}
           ${p.revision ? html`<dt>Deployed revision</dt><dd class="mono">${p.revision}</dd>` : nothing}
+          ${p.annotations?.length
+            ? html`<dt>Links</dt><dd><dcd-annotations .annotations=${p.annotations}></dcd-annotations></dd>`
+            : nothing}
           ${p.deployedAt ? html`<dt>Deployed</dt><dd>${dateTime(p.deployedAt)}</dd>` : nothing}
           ${p.configFiles ? html`<dt>Compose files</dt><dd class="mono">${p.configFiles}</dd>` : nothing}
         </dl>
@@ -104,7 +118,7 @@ export class ProjectPage extends LiveElement<ProjectView> {
               <thead><tr><th>Service</th><th>State</th><th>Image</th><th>Status</th><th>Networks</th></tr></thead>
               <tbody>
                 ${p.containers.map(
-                  (c) => html`<tr>
+                  (c) => html`<tr class=${c.annotations?.length ? 'has-annotations' : ''}>
                     <td><strong>${c.service ?? c.name}</strong>${c.job ? html` <span class="muted small">scheduled job</span>` : nothing}<div class="muted small">${c.name}</div></td>
                     <td><dcd-status variant=${containerBadge(c).variant} label=${containerBadge(c).label}></dcd-status>
                       ${c.state === 'exited' && c.exitCode != null ? html`<div class="muted small">exit code ${c.exitCode}</div>` : nothing}</td>
@@ -112,12 +126,19 @@ export class ProjectPage extends LiveElement<ProjectView> {
                     <td class="small">${c.status ?? ''}</td>
                     <td class="small">${(c.networks ?? []).join(', ') || '–'}</td>
                   </tr>
+                  ${c.annotations?.length
+                    ? html`<tr class="annotations"><td colspan="5">
+                        <dcd-annotations .annotations=${c.annotations}></dcd-annotations></td></tr>`
+                    : nothing}
                   ${c.labels && Object.keys(c.labels).length
                     ? html`<tr><td colspan="5">
                         <wa-details summary="Labels (${Object.keys(c.labels).length})" appearance="plain">
                           <table class="labels"><tbody>
                             ${Object.entries(c.labels).map(
-                              ([k, v]) => html`<tr><td class="mono">${k}</td><td class="mono wrap">${v}</td></tr>`,
+                              ([k, v]) => html`<tr><td class="mono">${k}</td><td class="mono wrap">${v}</td>
+                                <td>${this.fromLabel(c, k).length
+                                  ? html`<dcd-annotations compact .annotations=${this.fromLabel(c, k)}></dcd-annotations>`
+                                  : nothing}</td></tr>`,
                             )}
                           </tbody></table>
                         </wa-details>

@@ -23,8 +23,11 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 import org.eclipse.microprofile.config.ConfigProvider;
+import org.jboss.logging.Logger;
 
+import io.github.stefanrichterhuber.dococd.dashboard.config.DashboardConfig.AuthMode;
 import io.github.stefanrichterhuber.dococd.dashboard.config.DashboardConfig.SwarmMode;
+import io.github.stefanrichterhuber.dococd.dashboard.security.Role;
 import io.quarkus.runtime.Startup;
 import io.quarkus.runtime.configuration.ConfigurationException;
 
@@ -38,7 +41,7 @@ public class Registry {
 
     public record InstanceDef(String id, String name, URI url, String apiKey, Optional<URI> metricsUrl,
             Optional<LogsDef> logs, List<String> contexts, SwarmMode swarm, Duration timeout, Duration actionTimeout, boolean tlsInsecure,
-            Optional<Path> trustStore, Optional<String> trustStorePassword) {
+            Optional<Path> trustStore, Optional<String> trustStorePassword, Optional<String> publishedHost) {
 
         @Override
         public String toString() {
@@ -86,13 +89,30 @@ public class Registry {
     private final Map<String, TenantDef> tenants;
     private final Set<String> adminGroups;
     private final Pattern maskedLabels;
+    /** The role everyone gets without login (auth.mode none); empty with OIDC. */
+    private final Optional<Role> anonymousRole;
+
+    /** Id and name of the instance from the DOCO_CD_* environment variables. */
+    public static final String ENV_INSTANCE = "doco-cd";
+    /** Id of the tenant made up when auth.mode is none and no tenant is configured. */
+    public static final String DEFAULT_TENANT = "default";
+
+    private static final Logger LOG = Logger.getLogger(Registry.class);
 
     @Inject
     public Registry(DashboardConfig config) {
         List<String> problems = new ArrayList<>();
+        boolean noLogin = config.auth().mode() == AuthMode.NONE;
+        if (!noLogin && config.auth().anonymousRole().isPresent()) {
+            problems.add("dashboard.auth.anonymous-role is only used with dashboard.auth.mode: none");
+        }
+        this.anonymousRole = noLogin
+                ? Optional.of(Role.valueOf(config.auth().anonymousRole().orElse(DashboardConfig.AnonymousRole.VIEWER)
+                        .name()))
+                : Optional.empty();
         this.instances = loadInstances(config, problems);
         this.repositories = loadRepositories(config, problems);
-        this.tenants = loadTenants(config, problems);
+        this.tenants = loadTenants(config, noLogin, problems);
         this.adminGroups = Set.copyOf(config.adminGroups().orElse(List.of()));
         Pattern masked = null;
         try {
@@ -106,42 +126,77 @@ public class Registry {
                     + " is configured; is the configuration file mounted? It is read from "
                     + ConfigProvider.getConfig().getOptionalValue("quarkus.config.locations", String.class)
                             .orElse("/config/dashboard.yaml")
-                    + " (set DASHBOARD_CONFIG to change the path)");
+                    + " (set DASHBOARD_CONFIG to change the path), or set DOCO_CD_URL and DOCO_CD_API_KEY");
         }
         if (!problems.isEmpty()) {
             throw new ConfigurationException("Invalid dashboard configuration:\n - " + String.join("\n - ", problems));
         }
+        anonymousRole.ifPresent(role -> LOG.warnf("Authentication is off (dashboard.auth.mode: none): everyone who "
+                + "can reach the dashboard is %s in every tenant. Only use this on a network you trust.", role));
     }
 
     private static Map<String, InstanceDef> loadInstances(DashboardConfig config, List<String> problems) {
         Map<String, InstanceDef> result = new LinkedHashMap<>();
         new TreeMap<>(config.instances()).forEach((id, i) -> {
             String where = "dashboard.instances." + id;
-            URI url = httpUrl(i.url(), where + ".url", problems);
-            Optional<URI> metrics = i.metricsUrl().map(m -> httpUrl(m, where + ".metrics-url", problems));
-            Optional<LogsDef> logs = i.logs().map(l -> {
-                if (l.host().isBlank()) {
-                    problems.add(where + ".logs.host must not be empty");
-                }
-                return new LogsDef(httpUrl(l.url(), where + ".logs.url", problems), l.host().strip());
-            });
-            String key = secret(i.apiKey(), i.apiKeyFile(), where + ".api-key", problems);
-            if (i.apiKey().isEmpty() && i.apiKeyFile().isEmpty() || key != null && key.isBlank()) {
-                problems.add(where + ": api-key or api-key-file is required");
-            }
-            if (key != null && !key.equals(key.strip())) {
-                problems.add(where + ": the API key must not start or end with whitespace");
-            }
-            if (i.contexts().isEmpty()) {
-                problems.add(where + ".contexts must not be empty");
-            }
-            i.tls().trustStore().ifPresent(p -> checkTrustStore(p, i.tls().trustStorePassword().orElse(null),
-                    where + ".tls.trust-store", problems));
-            result.put(id, new InstanceDef(id, i.name().orElse(id), url, key, metrics, logs, List.copyOf(i.contexts()),
-                    i.swarm(), i.timeout(), i.actionTimeout(), i.tls().insecure(), i.tls().trustStore(),
-                    i.tls().trustStorePassword()));
+            Optional<LogsSpec> logs = i.logs().map(l -> new LogsSpec(l.url(), l.host()));
+            result.put(id, instance(id, i.name().orElse(id), where, i.url(), i.apiKey(), i.apiKeyFile(),
+                    i.metricsUrl(), logs, i.publishedHost(), i.contexts(), i.swarm(), i.timeout(), i.actionTimeout(),
+                    i.tls().insecure(), i.tls().trustStore(), i.tls().trustStorePassword(), problems));
         });
+        DashboardConfig.DocoCd env = config.docoCd();
+        if (env.url().isPresent()) {
+            String where = "dashboard.doco-cd (DOCO_CD_*)";
+            if (result.containsKey(ENV_INSTANCE)) {
+                problems.add(where + ": DOCO_CD_URL is set, and dashboard.instances also has an instance '"
+                        + ENV_INSTANCE + "'; use one of them");
+            } else {
+                Optional<LogsSpec> logs = env.logsUrl().map(u -> new LogsSpec(u, env.logsHost()));
+                result.put(ENV_INSTANCE, instance(ENV_INSTANCE, ENV_INSTANCE, where, env.url().get(), env.apiKey(),
+                        Optional.empty(), env.metricsUrl(), logs, env.publishedHost(), List.of("default"),
+                        SwarmMode.AUTO, Duration.ofSeconds(10), Duration.ofSeconds(120), false, Optional.empty(),
+                        Optional.empty(), problems));
+            }
+        } else if (env.apiKey().isPresent()) {
+            problems.add("DOCO_CD_API_KEY is set, but DOCO_CD_URL is not");
+        }
         return result;
+    }
+
+    private record LogsSpec(String url, String host) {
+    }
+
+    /** One instance, validated; where names it in error messages. */
+    private static InstanceDef instance(String id, String name, String where, String urlValue,
+            Optional<String> apiKey, Optional<Path> apiKeyFile, Optional<String> metricsUrl, Optional<LogsSpec> logsSpec,
+            Optional<String> publishedHostValue, List<String> contexts, SwarmMode swarm, Duration timeout,
+            Duration actionTimeout, boolean insecure, Optional<Path> trustStore, Optional<String> trustStorePassword,
+            List<String> problems) {
+        URI url = httpUrl(urlValue, where + ".url", problems);
+        Optional<URI> metrics = metricsUrl.map(m -> httpUrl(m, where + ".metrics-url", problems));
+        Optional<LogsDef> logs = logsSpec.map(l -> {
+            if (l.host().isBlank()) {
+                problems.add(where + ".logs.host must not be empty");
+            }
+            return new LogsDef(httpUrl(l.url(), where + ".logs.url", problems), l.host().strip());
+        });
+        String key = secret(apiKey, apiKeyFile, where + ".api-key", problems);
+        if (apiKey.isEmpty() && apiKeyFile.isEmpty() || key != null && key.isBlank()) {
+            problems.add(where + ": api-key or api-key-file is required");
+        }
+        if (key != null && !key.equals(key.strip())) {
+            problems.add(where + ": the API key must not start or end with whitespace");
+        }
+        if (contexts.isEmpty()) {
+            problems.add(where + ".contexts must not be empty");
+        }
+        trustStore.ifPresent(p -> checkTrustStore(p, trustStorePassword.orElse(null), where + ".tls.trust-store",
+                problems));
+        Optional<String> publishedHost = publishedHostValue.map(String::strip);
+        publishedHost.filter(h -> !HOST.matcher(h).matches()).ifPresent(h -> problems
+                .add(where + ".published-host must be a host name or IP address (no scheme, port or path): " + h));
+        return new InstanceDef(id, name, url, key, metrics, logs, List.copyOf(contexts), swarm, timeout, actionTimeout,
+                insecure, trustStore, trustStorePassword, publishedHost.or(() -> defaultPublishedHost(url)));
     }
 
     private Map<String, RepoDef> loadRepositories(DashboardConfig config, List<String> problems) {
@@ -167,8 +222,14 @@ public class Registry {
         return result;
     }
 
-    private Map<String, TenantDef> loadTenants(DashboardConfig config, List<String> problems) {
+    private Map<String, TenantDef> loadTenants(DashboardConfig config, boolean noLogin, List<String> problems) {
         Map<String, TenantDef> result = new LinkedHashMap<>();
+        if (noLogin && config.tenants().isEmpty() && !instances.isEmpty()) {
+            // without login and without tenants: one tenant that sees everything
+            result.put(DEFAULT_TENANT, new TenantDef(DEFAULT_TENANT, "Dashboard", List.copyOf(instances.keySet()),
+                    List.copyOf(repositories.keySet()), Set.of(), Set.of(), Set.of(), Set.of()));
+            return result;
+        }
         new TreeMap<>(config.tenants()).forEach((id, t) -> {
             String where = "dashboard.tenants." + id;
             if (!id.matches("[A-Za-z0-9][A-Za-z0-9_.-]*")) {
@@ -193,13 +254,25 @@ public class Registry {
             Set<String> viewers = groups(roles.viewer());
             Set<String> operators = groups(roles.operator());
             Set<String> admins = groups(roles.admin());
-            if (viewers.isEmpty() && operators.isEmpty() && admins.isEmpty()) {
+            if (!noLogin && viewers.isEmpty() && operators.isEmpty() && admins.isEmpty()) {
                 problems.add(where + ".roles: no group is granted any role");
             }
             result.put(id, new TenantDef(id, t.name().orElse(id), List.copyOf(t.instances()), List.copyOf(repos),
                     Set.copyOf(repoNames), viewers, operators, admins));
         });
         return result;
+    }
+
+    /** A host name, an IPv4 address or an IPv6 address (with or without brackets). */
+    private static final Pattern HOST = Pattern.compile("[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?|\\[?[0-9A-Fa-f:.]+]?");
+
+    /** The instance URL's host, unless it is a single-label name such as a Docker service name or localhost. */
+    static Optional<String> defaultPublishedHost(URI url) {
+        if (url == null || url.getHost() == null) {
+            return Optional.empty();
+        }
+        String host = url.getHost();
+        return host.contains(".") || host.contains(":") ? Optional.of(host) : Optional.empty();
     }
 
     private static void checkTrustStore(Path path, String password, String where, List<String> problems) {
@@ -274,6 +347,11 @@ public class Registry {
 
     public Optional<TenantDef> tenant(String id) {
         return Optional.ofNullable(tenants.get(id));
+    }
+
+    /** With auth.mode none: the role everyone gets in every tenant. Empty with OIDC login. */
+    public Optional<Role> anonymousRole() {
+        return anonymousRole;
     }
 
     /** Groups that are admin in every tenant. */

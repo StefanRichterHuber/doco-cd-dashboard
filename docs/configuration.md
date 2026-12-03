@@ -1,0 +1,184 @@
+# Configuration
+
+The dashboard is configured with environment variables (login, network) and one YAML file (instances, repositories,
+tenants). [examples/dashboard.yaml](../examples/dashboard.yaml) is a commented example of the file, and
+[.env.example](../.env.example) of the environment.
+
+## Environment
+
+| Variable | Purpose |
+| --- | --- |
+| `QUARKUS_OIDC_AUTH_SERVER_URL` | Issuer URL of the identity provider, e.g. `https://login.example.com/realms/example` |
+| `QUARKUS_OIDC_CLIENT_ID`, `QUARKUS_OIDC_CREDENTIALS_SECRET` | The OIDC client |
+| `QUARKUS_OIDC_ROLES_ROLE_CLAIM_PATH` | Claim that holds the user's groups, when it is not `groups` (or Keycloak's `realm_access/roles`), e.g. `roles` |
+| `QUARKUS_OIDC_ROLES_SOURCE=userinfo` | For providers that put groups only into the userinfo response (also set `QUARKUS_OIDC_AUTHENTICATION_USER_INFO_REQUIRED=true`) |
+| `QUARKUS_HTTP_HOST_VALIDATION_ALLOWED_HOSTS` | Host name(s) the dashboard is reached at; requests for other hosts are refused |
+| `DASHBOARD_CONFIG` | Path of the YAML configuration (default `/config/dashboard.yaml`); optional when `DOCO_CD_URL` is set |
+| `DASHBOARD_AUTH_MODE`, `DASHBOARD_AUTH_ANONYMOUS_ROLE` | `none` turns login off; see [Without login](#without-login) |
+
+**One doco-cd instance without a configuration file.** These variables add an instance with the id `doco-cd`. With
+`DASHBOARD_AUTH_MODE=none`, they are a complete configuration:
+
+| Variable | Purpose |
+| --- | --- |
+| `DOCO_CD_URL` | doco-cd's `HTTP_PORT` base URL, without `/v1` |
+| `DOCO_CD_API_KEY` | API key from doco-cd's `API_KEYS` |
+| `DOCO_CD_METRICS_URL` | Optional: doco-cd's metrics endpoint, e.g. `http://doco-cd:9120/metrics` |
+| `DOCO_CD_PUBLISHED_HOST` | Optional: host for the port links (see `published-host` below) |
+| `DOCO_CD_LOGS_URL`, `DOCO_CD_LOGS_HOST` | Optional: VictoriaLogs URL and the `host` field of this host's logs (default `docker`); see [Logs](logs.md) |
+
+They can be combined with a `dashboard.yaml` that configures more instances, repositories or tenants.
+
+Any value in `dashboard.yaml` may reference an environment variable as `${NAME}`. Use that, or the `*-file`
+settings, to keep API keys and tokens out of the file.
+
+## Identity provider
+
+Register a confidential client with the authorization code flow. Its redirect URI and post-logout redirect URI are
+the dashboard's root URL, e.g. `https://dashboard.example.com/`.
+
+The dashboard needs the user's groups. It reads the `groups` claim of the ID token (or Keycloak's
+`realm_access/roles`); set `QUARKUS_OIDC_ROLES_ROLE_CLAIM_PATH` for another claim.
+
+**Nextcloud** (OpenID Connect app): request the groups scope and read the groups from userinfo:
+
+```sh
+QUARKUS_OIDC_AUTHENTICATION_SCOPES=profile,email,groups
+QUARKUS_OIDC_ROLES_SOURCE=userinfo
+QUARKUS_OIDC_AUTHENTICATION_USER_INFO_REQUIRED=true
+```
+
+**Troubleshooting**: a user who belongs to no tenant lands on the "No tenant" page. It lists the groups the
+dashboard received and the claims in the ID token, so you can see what is missing.
+
+## Without login
+
+```yaml
+dashboard:
+  auth:
+    mode: none              # oidc (default) | none
+    anonymous-role: viewer  # viewer (default) | operator | admin
+```
+
+or `DASHBOARD_AUTH_MODE=none` and `DASHBOARD_AUTH_ANONYMOUS_ROLE=operator`. Everyone who can reach the dashboard is
+then `anonymous`, with that role in every tenant. Without any `tenants`, the dashboard makes up one with all
+instances and repositories; tenants' `roles` are ignored. No identity provider is needed: the OIDC settings are
+not read.
+
+Meant for trying the dashboard and for networks you trust. What stays in place, and what you should add:
+
+- **Off by default.** It is never a fallback: a dashboard without OIDC settings and without this mode does not start.
+- **Read-only by default.** Raise `anonymous-role` only if everyone on the network may restart and deploy.
+- **Limit the API key.** doco-cd's key caps what anyone can do; `role: inspect` keeps the dashboard read-only even
+  if the role is raised.
+- **Visible.** Every page shows "No login · everyone is viewer", and the dashboard logs a warning at startup.
+- **CSRF and host checks remain.** A web page someone on the network opens cannot trigger actions. Set
+  `QUARKUS_HTTP_HOST_VALIDATION_ALLOWED_HOSTS` to the names you reach the dashboard by, to block DNS rebinding.
+- **Audit.** Actions are logged as `user=anonymous` with the client's address.
+
+The defaults are then those for plain HTTP without a reverse proxy: the CSRF cookie also works without HTTPS,
+and `X-Forwarded-*` headers are ignored, so no client can fake its address in the audit log. Behind a reverse proxy,
+set `QUARKUS_HTTP_PROXY_PROXY_ADDRESS_FORWARDING=true` (and, with HTTPS, `QUARKUS_REST_CSRF_COOKIE_FORCE_SECURE=true`).
+
+## Network
+
+**Behind a reverse proxy** (the default): the dashboard trusts `X-Forwarded-*` and `Forwarded` headers, so the
+redirect URI sent to the identity provider uses the public URL. The proxy must set them. Forward port 8080;
+[examples/compose.yaml](../examples/compose.yaml) shows Traefik labels.
+
+**Plain HTTP on a private network**, without a proxy: publish port 8080 and set (not needed
+[without login](#without-login), where these are the defaults)
+
+```sh
+QUARKUS_HTTP_PROXY_PROXY_ADDRESS_FORWARDING=false   # nobody in front to set forwarded headers
+QUARKUS_REST_CSRF_COOKIE_FORCE_SECURE=false         # the CSRF cookie must work without HTTPS
+QUARKUS_HTTP_HOST_VALIDATION_ALLOWED_HOSTS=192.168.1.10,dockerhost
+```
+
+and register `http://<host>:<port>/` as redirect URI. Only do this on a network you trust: login cookies then
+travel unencrypted.
+
+## `dashboard.yaml`
+
+All keys are under `dashboard:`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `refresh-interval` | `15s` | How often each instance is asked for its state |
+| `metrics-retention` | `24h` | How long metric samples are kept for the charts |
+| `admin-groups` | – | Groups that are admin in every tenant |
+| `masked-labels` | names containing password, secret, token, api key, credential, private key | Regular expression for label names whose values are hidden |
+| `auth.mode` | `oidc` | `none`: no login, see [Without login](#without-login) |
+| `auth.anonymous-role` | `viewer` | With `auth.mode: none`: the role everyone gets |
+| **`instances.<id>`** | | A doco-cd instance |
+| `.name` | id | Display name |
+| `.url` | required | doco-cd's `HTTP_PORT` base URL, without `/v1` |
+| `.api-key` / `.api-key-file` | one required | API key from doco-cd's `API_KEYS` |
+| `.metrics-url` | – | doco-cd's `METRICS_PORT` endpoint, e.g. `http://doco-cd:9120/metrics`; enables the Metrics tab and the version display |
+| `.logs.url` | – | VictoriaLogs base URL, e.g. `http://victorialogs:9428`; enables the Logs card of the projects (see [Logs](logs.md)) |
+| `.logs.host` | required with `.logs.url` | Value of the `host` field for this instance's host |
+| `.contexts` | `[default]` | Docker contexts doco-cd manages on this host |
+| `.swarm` | `auto` | `auto`, `true` or `false`: whether to show stacks |
+| `.timeout` / `.action-timeout` | `10s` / `120s` | For reading state / for actions |
+| `.tls.trust-store`, `.tls.trust-store-password` | – | PKCS12 or JKS trust store for a private CA |
+| `.tls.insecure` | `false` | Accept any certificate (testing only) |
+| `.published-host` | host of `.url`, none for a single-label name such as `doco-cd` | Host or IP address that published ports are reachable at; port links use it (see [Annotations](annotations.md)) |
+| **`repositories.<id>`** | | A Git repository deployed by the instances |
+| `.name` | id | Display name |
+| `.url` | required | Clone URL, as doco-cd uses it (HTTPS or SSH) |
+| `.reference` | remote HEAD | Branch or tag |
+| `.instances` | all of the tenant | Instances "Deploy now" may ask to poll it |
+| `.auth.token` / `.auth.token-file` | – | Access token for a private repository (HTTPS only) |
+| `.auth.username` | `x-access-token` | User name sent with the token. GitHub: `x-access-token`, GitLab: `oauth2`, Gitea/Forgejo: any |
+| `.auth.allow-insecure` | `false` | Allow sending the token over plain HTTP |
+| **`tenants.<id>`** | | Who sees what |
+| `.name` | id | Display name |
+| `.instances` | required | Instances of the tenant |
+| `.repositories` | – | When set, the tenant only sees runs, projects, stacks, jobs and sync windows of these repositories |
+| `.roles.viewer` / `.operator` / `.admin` | – | Groups per role; at least one is required (not used without login) |
+| **`annotations`** | | |
+| `.disabled` | – | Ids of [annotation providers](annotations.md) to turn off |
+| **`health`** | | |
+| `.dependencies-in-readiness` | `false` | Whether unreachable instances or repositories make `/q/health/ready` fail |
+| `.git-interval` / `.git-timeout` | `5m` / `10s` | How often and how long repositories are probed |
+
+If the configuration is invalid, the dashboard does not start. It logs every problem at once:
+
+```text
+Invalid dashboard configuration:
+ - dashboard.instances.a.url must be an absolute http(s) URL: ftp://nope
+ - dashboard.tenants.t.instances: unknown instance 'missing'
+```
+
+## Roles
+
+A user's role in a tenant is the highest role any of their groups grants. Groups in `admin-groups` are admin
+everywhere. Users who belong to no tenant see a "no access" page. Tenants a user does not belong to answer
+"not found", just like tenants that do not exist.
+
+| Dashboard role | May |
+| --- | --- |
+| viewer | See everything of the tenant |
+| operator | ... and start, stop, restart, recreate projects; scale, restart, run stack services; run jobs; deploy repositories |
+| admin | ... and remove projects and stacks; compact Git mirrors |
+
+## doco-cd API keys
+
+The dashboard uses one doco-cd API key per instance for all its users. That key's
+[role or permissions](https://doco.cd/latest/Endpoints/REST-API/) limit what anybody can do through the dashboard,
+whatever their dashboard role. Give it only what your users need:
+
+| Use | doco-cd key |
+| --- | --- |
+| Viewing only | `role: inspect` |
+| Viewers and operators | `role: write` |
+| Including removal of projects and stacks | `role: full` |
+
+You can also list permissions explicitly. The dashboard reads with `runs:read`, `jobs:read`, `sync_windows:read`,
+`projects:inspect` and `stacks:inspect`. Its actions need `projects:control`, `projects:delete`, `stacks:control`,
+`stacks:delete`, `jobs:trigger`, `poll:trigger` and `mirrors:compact`. When the key lacks a permission, the
+dashboard says which one, both on the page that needs it and in the health checks.
+
+Git tokens in `repositories.<id>.auth` are used only by the dashboard (health check, current revision, drift).
+doco-cd's poll API has no per-repository credentials, so for private repositories doco-cd still needs its own
+`GIT_ACCESS_TOKEN`.

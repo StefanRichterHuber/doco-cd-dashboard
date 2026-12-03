@@ -52,13 +52,14 @@ rather than the JSON files.
 | `doco/` | REST client for doco-cd's API, its models, one client per instance |
 | `logs/` | `LogsClient`: LogsQL queries and live tail against VictoriaLogs (Logs card) |
 | `monitor/` | `InstanceMonitor` polls every instance into an `InstanceSnapshot`; `LiveEvents` tells browsers about changes |
+| `annotations/` | `Annotations` runs the `AnnotationProvider`s (`providers/`) over containers and services: links and facts from labels and ports |
 | `metrics/` | Prometheus text parser, scraper and in-memory store for the charts |
 | `git/` | `GitRepoProbe`: reads a repository's refs over Git smart HTTP (no clone) |
 | `health/` | SmallRye Health checks |
 | `security/` | Tenants, roles, audit log |
 | `web/` | Qute pages (`PageResource`), JSON API (`api/ApiResource`), tenant views and actions |
 | `src/main/resources/templates/` | Page shell: top bar, navigation, breadcrumbs |
-| `src/main/resources/web/app/` | Frontend: `api.ts` mirrors the Java records in `Views.java`; `components/` holds one Lit element per page and the widgets they use |
+| `src/main/resources/web/app/` | Frontend: `api.ts` mirrors the Java records in `Views.java`; `components/` holds one Lit element per page and the widgets they use; `components/annotations/` one element per annotation kind |
 
 Each page is rendered by Qute with the first state embedded as JSON. A Lit component then shows it and reloads
 when the server-sent event stream reports a change.

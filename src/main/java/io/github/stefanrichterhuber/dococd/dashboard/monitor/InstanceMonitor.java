@@ -19,6 +19,7 @@ import jakarta.inject.Singleton;
 
 import org.jboss.logging.Logger;
 
+import io.github.stefanrichterhuber.dococd.dashboard.annotations.Annotations;
 import io.github.stefanrichterhuber.dococd.dashboard.config.DashboardConfig.SwarmMode;
 import io.github.stefanrichterhuber.dococd.dashboard.config.Registry;
 import io.github.stefanrichterhuber.dococd.dashboard.config.Registry.InstanceDef;
@@ -27,6 +28,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.doco.DocoCdClients;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.DocoCdException;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.ComposeContainer;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.ComposeProject;
+import io.github.stefanrichterhuber.dococd.dashboard.doco.model.PortBinding;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.Run;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.ScheduledJob;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.StackService;
@@ -61,14 +63,17 @@ public class InstanceMonitor {
     private final DocoCdClients clients;
     private final SnapshotStore store;
     private final MetricsScraper metrics;
+    private final Annotations annotations;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     @Inject
-    public InstanceMonitor(Registry registry, DocoCdClients clients, SnapshotStore store, MetricsScraper metrics) {
+    public InstanceMonitor(Registry registry, DocoCdClients clients, SnapshotStore store, MetricsScraper metrics,
+            Annotations annotations) {
         this.registry = registry;
         this.clients = clients;
         this.store = store;
         this.metrics = metrics;
+        this.annotations = annotations;
     }
 
     @PreDestroy
@@ -158,8 +163,11 @@ public class InstanceMonitor {
                         () -> api.syncWindows(null, null, def.contexts().getFirst(), null).content()));
         StacksResult stacks = stacks(def, api, previous);
 
+        // Annotations need the jobs (next run of a job container), which are fetched in parallel with the projects
+        Section<List<ScheduledJob>> jobSection = join(jobs);
+        Section<List<ProjectRow>> projectSection = annotated(def, join(projects), jobSection.data());
         InstanceSnapshot snapshot = new InstanceSnapshot(def.id(), now, null, stacks.swarm(), join(runs),
-                join(projects), stacks.section(), join(jobs), join(windows));
+                projectSection, stacks.section(), jobSection, join(windows));
         Connection connection = connection(snapshot, healthError, latency, now, previous, version, def,
                 metricsError);
         snapshot = new InstanceSnapshot(def.id(), now, connection, snapshot.swarm(), snapshot.runs(),
@@ -216,7 +224,7 @@ public class InstanceMonitor {
                     containers.add(executor.submit(() -> containers(def, api, p.name(), context)));
                 }
                 for (int i = 0; i < list.size(); i++) {
-                    rows.add(row(context, list.get(i), join(containers.get(i))));
+                    rows.add(plainRow(context, list.get(i), join(containers.get(i))));
                 }
             }
             rows.sort(Comparator.comparing(ProjectRow::name).thenComparing(ProjectRow::context));
@@ -236,15 +244,33 @@ public class InstanceMonitor {
         }
     }
 
-    /** A project row from the project and its containers; masked labels keep their name but not their value. */
-    public ProjectRow row(String context, ComposeProject p, List<ComposeContainer> containers) {
+    private Section<List<ProjectRow>> annotated(InstanceDef def, Section<List<ProjectRow>> section,
+            List<ScheduledJob> jobs) {
+        if (section.data() == null) {
+            return section;
+        }
+        List<ProjectRow> rows = section.data().stream().map(r -> annotations.annotate(def, r, jobs)).toList();
+        return new Section<>(rows, section.error(), section.status(), section.permission());
+    }
+
+    /**
+     * A project row from the project and its containers, with annotations (jobs: the instance's scheduled jobs, for
+     * the schedule of job containers; may be null). Masked labels keep their name but not their value.
+     */
+    public ProjectRow row(InstanceDef def, String context, ComposeProject p, List<ComposeContainer> containers,
+            List<ScheduledJob> jobs) {
+        return annotations.annotate(def, plainRow(context, p, containers), jobs);
+    }
+
+    private ProjectRow plainRow(String context, ComposeProject p, List<ComposeContainer> containers) {
         Map<String, String> doco = containers.stream().map(ComposeContainer::labels).filter(l -> l != null)
                 .filter(l -> l.containsKey(LABEL_REPOSITORY)).findFirst().orElse(Map.of());
         List<ContainerRow> rows = containers.stream()
                 .sorted(Comparator.comparing(c -> c.service() == null ? "" : c.service()))
                 .map(c -> new ContainerRow(c.id(), c.name(), c.service(), c.image(), c.state(), c.status(),
                         c.health() == null || c.health().isBlank() ? null : c.health(), c.exitCode(), c.networks(),
-                        mask(c.labels()), c.labels() != null && "true".equalsIgnoreCase(c.labels().get(LABEL_JOB))))
+                        mask(c.labels()), c.labels() != null && "true".equalsIgnoreCase(c.labels().get(LABEL_JOB)),
+                        PortBinding.published(c.publishers()), List.of()))
                 .toList();
         return ProjectRow.of(context, p.name(), p.status(), p.configFiles(),
                 p.reason() == null || p.reason().isBlank() ? null : p.reason(), doco.get(LABEL_REPOSITORY),
@@ -286,7 +312,7 @@ public class InstanceMonitor {
             for (String context : def.contexts()) {
                 var byStack = DocoCdClients.call(def.name(), () -> api.stacks(context).content());
                 if (byStack != null) {
-                    byStack.forEach((stack, list) -> list.forEach(s -> services.add(StackService.from(stack, s))));
+                    byStack.forEach((stack, list) -> list.forEach(s -> services.add(service(def, stack, s, context))));
                 }
             }
             services.sort(Comparator.comparing((StackService s) -> s.stack()).thenComparing(s -> s.name()));
@@ -303,6 +329,12 @@ public class InstanceMonitor {
             return new StacksResult(def.swarm() == SwarmMode.TRUE || previous.swarm(),
                     Section.failed(e, "stacks:inspect", previous.stacks().data()));
         }
+    }
+
+    /** A Swarm service as the browser gets it: labels masked, annotations added. */
+    public StackService service(InstanceDef def, String stack, tools.jackson.databind.JsonNode raw, String context) {
+        StackService s = StackService.from(stack, raw);
+        return s.with(mask(s.labels()), annotations.annotate(def, s, context).annotations());
     }
 
     private static <T> List<T> nonNull(List<T> list) {

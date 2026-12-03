@@ -21,7 +21,7 @@ ICONS = [
     'chart-line', 'chart-column', 'box-archive', 'hourglass-half', 'circle-pause', 'ellipsis-vertical', 'xmark',
     'check', 'magnifying-glass', 'link', 'arrow-up-right-from-square', 'code-compare', 'bolt', 'lock',
     'window-maximize', 'compress', 'spinner', 'circle-minus', 'tag', 'tags', 'chevron-down', 'chevron-right', 'copy',
-    'eye', 'eye-slash', 'heart-pulse', 'satellite-dish', 'network-wired',
+    'eye', 'eye-slash', 'heart-pulse', 'satellite-dish', 'network-wired', 'globe', 'code-commit',
 ]
 SOURCES = {'gauge': 'solid/gauge-high', 'copy': 'regular/copy'}
 

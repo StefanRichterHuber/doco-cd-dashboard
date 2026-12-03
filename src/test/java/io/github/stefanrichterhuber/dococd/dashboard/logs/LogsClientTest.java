@@ -89,7 +89,7 @@ class LogsClientTest {
             URI url = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
             InstanceDef def = new InstanceDef("tail-test", "Tail", url, "k", Optional.empty(),
                     Optional.of(new LogsDef(url, "pi")), List.of("default"), SwarmMode.FALSE, Duration.ofSeconds(2),
-                    Duration.ofSeconds(2), false, Optional.empty(), Optional.empty());
+                    Duration.ofSeconds(2), false, Optional.empty(), Optional.empty(), Optional.empty());
             LogsClient client = new LogsClient(JsonMapper.builder().build());
             List<Throwable> failures = new CopyOnWriteArrayList<>();
 

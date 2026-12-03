@@ -2,7 +2,7 @@
 // request the new lines as they arrive (server-sent events, bridged from the log store's live tail).
 import { LitElement, css, html, nothing } from 'lit';
 import { shared } from './shared';
-import { ApiError, enc, get, type LogEvent, type LogLine, type LogPage } from '../api';
+import { ApiError, enc, get, sessionValid, type LogEvent, type LogLine, type LogPage } from '../api';
 import { dateTime } from '../format';
 
 const LEVELS: [string, string][] = [
@@ -199,10 +199,11 @@ export class LogsPanel extends LitElement {
         this.stopLive();
       }
     };
-    source.onerror = () => {
+    source.onerror = async () => {
       // EventSource would reconnect forever (also after a 404 or a logout); stop and let the user retry
       this.error = 'The live stream was interrupted.';
       this.stopLive();
+      await sessionValid(); // reloads the page when the login session has ended
     };
     this.source = source;
   }

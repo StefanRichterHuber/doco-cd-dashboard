@@ -88,8 +88,11 @@ mapping('alpha-projects', 'GET', urlPath='/alpha/v1/api/projects', req_headers=k
     {'ID': 'nightly-cleanup', 'Name': 'nightly-cleanup', 'Status': 'exited(1)', 'ConfigFiles': '/data/repos/docs/cleanup/compose.yaml', 'Reason': ''},
 ]))
 JOB = {'cd.doco.job.enabled': 'true', 'cd.doco.job.execution_mode': 'restart'}
+# Clone URLs as doco-cd puts them into cd.doco.source.url: HTTPS with .git, and the SSH form
+SOURCE_URL = {SHOP: 'https://git.example.com/acme/shop.git', DOCS: 'git@git.example.com:acme/docs.git'}
 def labels(repo, sha, name, extra=None):
-    l = {'cd.doco.metadata.manager': 'doco-cd', 'cd.doco.source.name': repo, 'cd.doco.deployment.target.sha': sha,
+    l = {'cd.doco.metadata.manager': 'doco-cd', 'cd.doco.source.name': repo, 'cd.doco.source.url': SOURCE_URL[repo],
+         'cd.doco.deployment.target.sha': sha,
          'cd.doco.deployment.target.ref': 'refs/heads/main', 'cd.doco.deployment.name': name,
          'cd.doco.deployment.timestamp': '2026-12-02T09:15:00Z', 'com.docker.compose.project': name}
     l.update(extra or {})
@@ -97,19 +100,43 @@ def labels(repo, sha, name, extra=None):
 mapping('alpha-project-shop', 'GET', urlPath='/alpha/v1/api/project/shop-web', req_headers=key('alpha-key'), json_body=env([
     {'ID': 'c1', 'Name': 'shop-web-app-1', 'Image': 'ghcr.io/acme/shop:1.4.2', 'Project': 'shop-web', 'Service': 'app', 'State': 'running',
      'Status': 'Up 35 minutes (healthy)', 'Health': 'healthy', 'ExitCode': 0, 'Networks': ['shop-web_default'],
-     'Labels': labels(SHOP, SHOP_SHA, 'shop-web', {'com.docker.compose.service': 'app', 'shop.db_password': 'hunter2'})},
+     # published on all addresses (Docker lists 0.0.0.0 and ::), an exposed-only port, one bound to localhost, a UDP port
+     'Publishers': [{'URL': '0.0.0.0', 'TargetPort': 8080, 'PublishedPort': 8081, 'Protocol': 'tcp'},
+                    {'URL': '::', 'TargetPort': 8080, 'PublishedPort': 8081, 'Protocol': 'tcp'},
+                    {'URL': '', 'TargetPort': 9000, 'PublishedPort': 0, 'Protocol': 'tcp'},
+                    {'URL': '127.0.0.1', 'TargetPort': 9090, 'PublishedPort': 9091, 'Protocol': 'tcp'},
+                    {'URL': '0.0.0.0', 'TargetPort': 514, 'PublishedPort': 1514, 'Protocol': 'udp'}],
+     'Labels': labels(SHOP, SHOP_SHA, 'shop-web', {
+         'com.docker.compose.service': 'app', 'shop.db_password': 'hunter2',
+         'com.centurylinklabs.watchtower.enable': 'false',
+         # Traefik: an http router that redirects and an https router behind an IP allowlist and auth from a file
+         'traefik.enable': 'true',
+         'traefik.http.routers.shop.entrypoints': 'http',
+         'traefik.http.routers.shop.rule': 'Host(`shop.example.com`) && PathPrefix(`/store`)',
+         'traefik.http.routers.shop.middlewares': 'shop-redirect',
+         'traefik.http.middlewares.shop-redirect.redirectscheme.scheme': 'https',
+         'traefik.http.routers.shop-secure.entrypoints': 'https',
+         'traefik.http.routers.shop-secure.rule': 'Host(`shop.example.com`) && PathPrefix(`/store`)',
+         'traefik.http.routers.shop-secure.tls': 'true',
+         'traefik.http.routers.shop-secure.middlewares': 'shop-allowlist, sso@file',
+         'traefik.http.middlewares.shop-allowlist.ipallowlist.sourcerange': '10.0.0.0/8, 192.168.0.0/16',
+         'traefik.http.services.shop.loadbalancer.server.port': '8080',
+         # masked (name contains "token"): must not turn into a link
+         'traefik.http.routers.token-preview.rule': 'Host(`hidden.example.com`)'})},
     {'ID': 'c2', 'Name': 'shop-web-db-1', 'Image': 'postgres:17', 'Project': 'shop-web', 'Service': 'db', 'State': 'running',
      'Status': 'Up 2 days', 'Health': '', 'ExitCode': 0, 'Networks': ['shop-web_default'],
      'Labels': labels(SHOP, SHOP_SHA, 'shop-web', {'com.docker.compose.service': 'db'})},
     # scheduled job container whose last run failed (see the shop-web-backup-1 job)
     {'ID': 'c5', 'Name': 'shop-web-backup-1', 'Image': 'postgres:17', 'Project': 'shop-web', 'Service': 'backup', 'State': 'exited',
      'Status': 'Exited (1) 1 hour ago', 'Health': '', 'ExitCode': 1, 'Networks': ['shop-web_default'],
-     'Labels': labels(SHOP, SHOP_SHA, 'shop-web', {'com.docker.compose.service': 'backup', **JOB})},
+     'Labels': labels(SHOP, SHOP_SHA, 'shop-web', {'com.docker.compose.service': 'backup', **JOB,
+                                                   'cd.doco.job.schedule': '0 3 * * *', 'cd.doco.job.timeout': '1h'})},
 ]))
 mapping('alpha-project-cleanup', 'GET', urlPath='/alpha/v1/api/project/nightly-cleanup', req_headers=key('alpha-key'), json_body=env([
     {'ID': 'c6', 'Name': 'nightly-cleanup-cleanup-1', 'Image': 'docker:29-cli', 'Project': 'nightly-cleanup', 'Service': 'cleanup',
      'State': 'exited', 'Status': 'Exited (0) 9 hours ago', 'Health': '', 'ExitCode': 0, 'Networks': ['nightly-cleanup_default'],
-     'Labels': labels(DOCS, DOCS_SHA, 'nightly-cleanup', {'com.docker.compose.service': 'cleanup', **JOB})},
+     'Labels': labels(DOCS, DOCS_SHA, 'nightly-cleanup', {'com.docker.compose.service': 'cleanup', **JOB,
+                                                          'cd.doco.job.schedule': '@daily'})},
 ]))
 mapping('alpha-project-docs', 'GET', urlPath='/alpha/v1/api/project/docs-site', req_headers=key('alpha-key'), json_body=env([
     {'ID': 'c3', 'Name': 'docs-site-web-1', 'Image': 'nginx:1.29', 'Project': 'docs-site', 'Service': 'web', 'State': 'exited',
@@ -126,7 +153,7 @@ mapping('alpha-jobs', 'GET', urlPath='/alpha/v1/api/jobs', req_headers=key('alph
     {'name': 'shop-web-backup-1', 'context': 'default', 'stack': 'shop-web', 'mode': 'exec', 'schedule': '0 3 * * *', 'timeout': '1h0m0s',
      'repository': SHOP, 'enabled': True, 'valid': True, 'skip_running': True, 'status': 'idle',
      'last_run_at': now('-1 hours'), 'next_run_at': now('+15 hours'), 'last_run': alpha_runs[4]},
-    {'name': 'docs-site-cleanup-1', 'context': 'default', 'stack': 'docs-site', 'mode': 'run', 'schedule': '@daily',
+    {'name': 'nightly-cleanup-cleanup-1', 'context': 'default', 'stack': 'nightly-cleanup', 'mode': 'run', 'schedule': '@daily',
      'repository': DOCS, 'enabled': True, 'valid': True, 'skip_running': False, 'status': 'idle', 'next_run_at': now('+6 hours'), 'last_run': None},
 ]))
 mapping('alpha-windows', 'GET', urlPath='/alpha/v1/api/sync-windows', req_headers=key('alpha-key'), template=True, json_body=env({
@@ -202,14 +229,19 @@ mapping('beta-projects', 'GET', urlPathPattern='/beta/v1/api/projects?', req_hea
 mapping('beta-jobs', 'GET', urlPath='/beta/v1/api/jobs', req_headers=key('beta-key'), json_body=env(None))
 mapping('beta-windows', 'GET', urlPath='/beta/v1/api/sync-windows', req_headers=key('beta-key'), template=True,
         json_body=env({'time': now('+0 seconds'), 'windows': []}))
-def service(id, name, stack, image, replicas, running, repo='github.com/acme/infra'):
+def service(id, name, stack, image, replicas, running, repo='github.com/acme/infra', extra=None, ports=None):
     return {'ID': id, 'Version': {'Index': 10}, 'Spec': {'Name': name, 'Labels': {'com.docker.stack.namespace': stack,
-            'cd.doco.source.name': repo, 'cd.doco.deployment.target.sha': 'c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00'},
+            'cd.doco.source.name': repo, 'cd.doco.source.url': 'https://github.com/acme/infra.git',
+            'cd.doco.deployment.target.sha': 'c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00', **(extra or {})},
             'TaskTemplate': {'ContainerSpec': {'Image': image + '@sha256:0123456789abcdef'}},
             'Mode': {'Replicated': {'Replicas': replicas}}},
+            'Endpoint': {'Ports': ports or []},
             'ServiceStatus': {'RunningTasks': running, 'DesiredTasks': replicas}, 'UpdateStatus': {'State': 'completed', 'Message': 'update completed'}}
 beta_services = [service('s1', 'monitoring_prometheus', 'monitoring', 'prom/prometheus:v3.5.0', 1, 1),
-                 service('s2', 'monitoring_grafana', 'monitoring', 'grafana/grafana:12.2.0', 2, 1)]
+                 service('s2', 'monitoring_grafana', 'monitoring', 'grafana/grafana:12.2.0', 2, 1,
+                         extra={'traefik.http.routers.grafana.rule': 'Host(`grafana.example.com`)',
+                                'traefik.http.routers.grafana.tls.certresolver': 'le'},
+                         ports=[{'Protocol': 'tcp', 'TargetPort': 3000, 'PublishedPort': 3000, 'PublishMode': 'ingress'}])]
 mapping('beta-stacks', 'GET', urlPath='/beta/v1/api/stacks', req_headers=key('beta-key'), json_body=env({'monitoring': beta_services}))
 mapping('beta-stack', 'GET', urlPath='/beta/v1/api/stack/monitoring', req_headers=key('beta-key'), json_body=env(beta_services))
 mapping('beta-forbidden', 'POST', urlPathPattern='/beta/v1/api/.*', req_headers=key('beta-key'), status=403, priority=6,

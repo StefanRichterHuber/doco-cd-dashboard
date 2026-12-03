@@ -64,6 +64,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Runs;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.StackView;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.TenantRef;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.WindowRow;
+import io.github.stefanrichterhuber.dococd.dashboard.security.NoLoginAuthenticationMechanism;
 import io.quarkus.security.identity.SecurityIdentity;
 
 /**
@@ -101,7 +102,7 @@ public class TenantViews {
         List<TenantRef> tenants = access.tenants(identity).entrySet().stream()
                 .map(e -> ref(e.getKey(), e.getValue())).toList();
         String user = identity.getPrincipal() == null ? "anonymous" : identity.getPrincipal().getName();
-        return new Me(user, access.globalAdmin(identity), tenants);
+        return new Me(user, access.globalAdmin(identity), tenants, NoLoginAuthenticationMechanism.noLogin(identity));
     }
 
     static TenantRef ref(TenantDef t, Role role) {
@@ -272,7 +273,7 @@ public class TenantViews {
             ComposeProject project = new ComposeProject(name, name,
                     cached == null ? null : cached.status(), cached == null ? null : cached.configFiles(),
                     cached == null ? null : cached.reason());
-            row = monitor.row(ctx, project, containers == null ? List.of() : containers);
+            row = monitor.row(def, ctx, project, containers == null ? List.of() : containers, s.jobs().data());
             live = true;
         } catch (DocoCdException e) {
             error = e.status() == 404 ? "doco-cd does not know this project (anymore)" : e.getMessage();
@@ -357,11 +358,9 @@ public class TenantViews {
         String error = null;
         try {
             var raw = DocoCdClients.call(def.name(), () -> clients.read(instanceId).stack(name, ctx).content());
-            services = nonNull(raw).stream().map(x -> StackService.from(name, x))
-                    .filter(x -> t.coversRepository(x.labels().get(InstanceMonitor.LABEL_REPOSITORY)))
-                    .map(x -> new StackService(x.id(), x.name(), x.stack(), x.image(), x.mode(), x.replicas(),
-                            x.runningTasks(), x.desiredTasks(), x.updateState(), x.updateMessage(),
-                            monitor.mask(x.labels())))
+            services = nonNull(raw).stream()
+                    .filter(x -> t.coversRepository(StackService.from(name, x).labels().get(InstanceMonitor.LABEL_REPOSITORY)))
+                    .map(x -> monitor.service(def, name, x, ctx))
                     .toList();
             live = true;
         } catch (DocoCdException e) {

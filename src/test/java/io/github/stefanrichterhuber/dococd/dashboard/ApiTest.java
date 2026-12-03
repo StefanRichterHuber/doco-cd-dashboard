@@ -134,6 +134,60 @@ class ApiTest {
 
     @Test
     @TestSecurity(user = "dev", roles = "acme-dev")
+    void containersCarryAnnotationsFromLabelsAndPorts() {
+        String app = "project.containers.find { it.service == 'app' }";
+        given().get("/api/t/acme/i/alpha/projects/shop-web").then().statusCode(200)
+                // Traefik: the https router wins over the http one of the same host and path
+                .body(app + ".annotations.findAll { it.kind == 'link' }.url",
+                        hasItem("https://shop.example.com/store"))
+                .body(app + ".annotations.findAll { it.kind == 'link' }.url",
+                        not(hasItem("http://shop.example.com/store")))
+                // published ports: the IPv4 and IPv6 binding are one link; exposed-only ports are not shown
+                .body(app + ".annotations.findAll { it.kind == 'link' && it.icon == 'plug' }.url",
+                        is(List.of("http://alpha.example.com:8081/")))
+                .body(app + ".annotations.findAll { it.kind == 'text' }.text",
+                        hasItem("127.0.0.1:9091 → 9090/tcp"))
+                .body(app + ".ports.published", is(List.of(1514, 8081, 9091)))
+                .body(app + ".annotations.findAll { it.kind == 'badge' }.text",
+                        hasItem("private IPs only"))
+                .body(app + ".annotations.findAll { it.kind == 'badge' }.text", hasItem("redirect to https"))
+                .body(app + ".annotations.findAll { it.kind == 'badge' }.text", hasItem("middleware sso@file"))
+                .body(app + ".annotations.findAll { it.kind == 'badge' }.text", hasItem("auto-update off"))
+                // a masked label is neither shown nor used
+                .body(not(containsString("hidden.example.com")))
+                // the source is the project's, not each container's
+                .body("project.annotations.url", is(List.of("https://git.example.com/acme/shop",
+                        "https://git.example.com/acme/shop/commit/" + SHOP_SHA)))
+                .body(app + ".annotations.findAll { it.scope == 'PROJECT' }", empty())
+                // the backup job's schedule, with the next run from doco-cd's jobs list
+                .body("project.containers.find { it.name == 'shop-web-backup-1' }.annotations.find { it.kind == 'schedule' }.description",
+                        is("daily at 03:00"))
+                .body("project.containers.find { it.name == 'shop-web-backup-1' }.annotations.find { it.kind == 'schedule' }.nextRunAt",
+                        not(nullValue()));
+        // the projects list carries the same annotations
+        given().get("/api/t/acme/i/alpha").then().statusCode(200)
+                .body("projects.data.find { it.name == 'shop-web' }.annotations.url",
+                        hasItem("https://git.example.com/acme/shop"))
+                .body("projects.data.find { it.name == 'docs-site' }.annotations.url",
+                        hasItem("https://git.example.com/acme/docs"));
+        // Swarm services: Traefik link; the port has no link because beta's URL has no published host
+        given().get("/api/t/acme/i/beta/stacks/monitoring").then().statusCode(200)
+                .body("services.find { it.name == 'monitoring_grafana' }.annotations.findAll { it.kind == 'link' }.url",
+                        hasItem("https://grafana.example.com/"))
+                .body("services.find { it.name == 'monitoring_grafana' }.annotations.findAll { it.kind == 'text' }.text",
+                        hasItem("3000 → 3000/tcp"));
+    }
+
+    @Test
+    void withoutLoginNothingIsVisible() {
+        // dashboard.auth.mode is oidc by default: the login-free mechanism must not let anonymous requests in
+        given().get("/api/me").then().statusCode(401);
+        given().get("/api/t/acme").then().statusCode(401);
+        given().get("/t/acme").then().statusCode(401);
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
     void viewersCannotAct() {
         withCsrf("/t/acme").post("/api/t/acme/i/alpha/projects/shop-web/restart").then().statusCode(403);
         wiremock.verifyThat(0, postRequestedFor(urlPathMatching("/alpha/.*")));

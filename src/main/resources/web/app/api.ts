@@ -56,6 +56,66 @@ export interface SyncWindowReport {
   windows?: SyncWindow[];
 }
 
+/** A published port of a container or Swarm service. */
+export interface PortBinding {
+  /** The bound host address; empty for all addresses. */
+  hostIp: string;
+  published: number;
+  target: number;
+  protocol: string;
+}
+
+interface AnnotationBase {
+  /** PROJECT: shown once for the whole project (e.g. its repository). */
+  scope: 'CONTAINER' | 'PROJECT';
+  /** The label names it was derived from: the label table shows it next to them. */
+  labels: string[];
+  /** Also shown in the projects list. */
+  summary: boolean;
+}
+
+/** An absolute http(s) URL (checked by the server). */
+export interface LinkAnnotation extends AnnotationBase {
+  kind: 'link';
+  icon?: string;
+  text: string;
+  url: string;
+  title?: string;
+}
+
+export interface BadgeAnnotation extends AnnotationBase {
+  kind: 'badge';
+  variant: 'brand' | 'success' | 'warning' | 'danger' | 'neutral';
+  text: string;
+  title?: string;
+}
+
+export interface TextAnnotation extends AnnotationBase {
+  kind: 'text';
+  icon?: string;
+  text: string;
+  title?: string;
+}
+
+/** The schedule of a doco-cd scheduled job container. */
+export interface ScheduleAnnotation extends AnnotationBase {
+  kind: 'schedule';
+  cron: string;
+  description?: string;
+  nextRunAt?: string;
+  lastRunAt?: string;
+  lastStatus?: string;
+  timeout?: string;
+  notifyOn?: string;
+  error?: string;
+}
+
+/**
+ * What the server's annotation providers derived from labels and ports. Each kind has its own element
+ * (components/annotations); a kind the browser does not know is shown as plain text.
+ */
+export type Annotation = LinkAnnotation | BadgeAnnotation | TextAnnotation | ScheduleAnnotation;
+
 export interface Container {
   id?: string;
   name: string;
@@ -69,6 +129,9 @@ export interface Container {
   labels?: Record<string, string>;
   /** A doco-cd scheduled job container: meant to exit between runs. */
   job: boolean;
+  /** Published ports (not the ones only exposed). */
+  ports?: PortBinding[];
+  annotations?: Annotation[];
 }
 
 export interface Project {
@@ -83,6 +146,8 @@ export interface Project {
   deployment?: string;
   deployedAt?: string;
   containers: Container[];
+  /** Project-wide annotations, such as links to the repository and the deployed commit. */
+  annotations?: Annotation[];
   /** From the containers; scheduled job containers only count when their last run failed. */
   state: 'RUNNING' | 'IDLE' | 'DEGRADED' | 'STOPPED' | 'UNKNOWN';
   services: number;
@@ -103,6 +168,8 @@ export interface StackService {
   updateState?: string;
   updateMessage?: string;
   labels: Record<string, string>;
+  ports?: PortBinding[];
+  annotations?: Annotation[];
 }
 
 export type ConnectionState = 'UP' | 'DEGRADED' | 'DOWN' | 'UNKNOWN';
@@ -376,17 +443,30 @@ function csrfToken(): string {
   return document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '';
 }
 
+/**
+ * Marks a request as made by JavaScript. Without it, Quarkus answers a request after the login session ended with a
+ * redirect to the identity provider, which fetch() cannot follow (another origin); with it, the answer is 499.
+ */
+const JAVASCRIPT = { 'X-Requested-With': 'JavaScript' };
+
+function sessionEnded(status: number): boolean {
+  if (status !== 499 && status !== 401) return false;
+  // reload: a page request goes through the identity provider's login and comes back here
+  window.location.reload();
+  return true;
+}
+
 async function request<T>(method: string, path: string): Promise<T> {
   const response = await fetch(path, {
     method,
-    headers: { Accept: 'application/json', ...(method === 'GET' ? {} : { 'X-CSRF-TOKEN': csrfToken() }) },
+    headers: {
+      Accept: 'application/json',
+      ...JAVASCRIPT,
+      ...(method === 'GET' ? {} : { 'X-CSRF-TOKEN': csrfToken() }),
+    },
     credentials: 'same-origin',
   });
-  if (response.status === 499 || response.status === 401) {
-    // the login session ended: reload, which goes through the login of the identity provider
-    window.location.reload();
-    throw new ApiError('Session expired', response.status);
-  }
+  if (sessionEnded(response.status)) throw new ApiError('Session expired', response.status);
   if (!response.ok) {
     let message = `${response.status} ${response.statusText}`;
     let permission: string | undefined;
@@ -403,6 +483,19 @@ async function request<T>(method: string, path: string): Promise<T> {
 }
 
 export const get = <T>(path: string) => request<T>('GET', path);
+
+/**
+ * After an EventSource failed: reloads the page when the login session has ended (an EventSource cannot send the
+ * header that turns the login redirect into a 499). True when the session is still valid.
+ */
+export async function sessionValid(): Promise<boolean> {
+  try {
+    const response = await fetch('api/me', { headers: { Accept: 'application/json', ...JAVASCRIPT }, credentials: 'same-origin' });
+    return !sessionEnded(response.status);
+  } catch {
+    return true; // the server is unreachable: not a question of the session
+  }
+}
 export const post = <T = ActionResult>(path: string) => request<T>('POST', path);
 export const del = <T = ActionResult>(path: string) => request<T>('DELETE', path);
 

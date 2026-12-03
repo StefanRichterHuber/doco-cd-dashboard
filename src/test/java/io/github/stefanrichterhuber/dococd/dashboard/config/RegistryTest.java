@@ -19,9 +19,9 @@ import io.quarkus.runtime.configuration.DurationConverter;
 import io.smallrye.config.PropertiesConfigSource;
 import io.smallrye.config.SmallRyeConfigBuilder;
 
-class RegistryTest {
+public class RegistryTest {
 
-    static Registry registry(Map<String, String> properties) {
+    public static Registry registry(Map<String, String> properties) {
         var config = new SmallRyeConfigBuilder()
                 .withMapping(DashboardConfig.class)
                 .withConverter(Duration.class, 100, new DurationConverter())
@@ -31,7 +31,7 @@ class RegistryTest {
         return new Registry(config);
     }
 
-    static Map<String, String> valid() {
+    public static Map<String, String> valid() {
         Map<String, String> p = new HashMap<>();
         p.put("dashboard.instances.a.url", "https://cd.example.com/");
         p.put("dashboard.instances.a.api-key", "key");
@@ -123,5 +123,84 @@ class RegistryTest {
         String m = assertThrows(ConfigurationException.class, () -> registry(p)).getMessage();
         assertTrue(m.contains("dashboard.instances.a.logs.url must be an absolute http(s) URL"), m);
         assertTrue(m.contains("dashboard.instances.a.logs.host must not be empty"), m);
+    }
+
+    @Test
+    void thePublishedHostDefaultsToTheInstanceHost() {
+        assertEquals("cd.example.com", registry(valid()).instance("a").orElseThrow().publishedHost().orElseThrow());
+
+        Map<String, String> docker = valid();
+        docker.put("dashboard.instances.a.url", "http://doco-cd:8080");
+        assertTrue(registry(docker).instance("a").orElseThrow().publishedHost().isEmpty());
+
+        docker.put("dashboard.instances.a.published-host", " 192.168.137.10 ");
+        assertEquals("192.168.137.10", registry(docker).instance("a").orElseThrow().publishedHost().orElseThrow());
+
+        docker.put("dashboard.instances.a.published-host", "nas.local/admin");
+        String m = assertThrows(ConfigurationException.class, () -> registry(docker)).getMessage();
+        assertTrue(m.contains("dashboard.instances.a.published-host"), m);
+    }
+
+    @Test
+    void withoutLoginEveryoneHasTheAnonymousRole() {
+        Map<String, String> p = valid();
+        assertTrue(registry(p).anonymousRole().isEmpty());
+
+        p.put("dashboard.auth.mode", "none");
+        assertEquals(java.util.Optional.of(io.github.stefanrichterhuber.dococd.dashboard.security.Role.VIEWER),
+                registry(p).anonymousRole());
+        p.put("dashboard.auth.anonymous-role", "operator");
+        assertEquals(java.util.Optional.of(io.github.stefanrichterhuber.dococd.dashboard.security.Role.OPERATOR),
+                registry(p).anonymousRole());
+        // roles are not needed without login
+        p.remove("dashboard.tenants.acme.roles.viewer");
+        assertEquals(java.util.List.of("acme"), registry(p).tenants().stream().map(Registry.TenantDef::id).toList());
+
+        Map<String, String> oidc = valid();
+        oidc.put("dashboard.auth.anonymous-role", "admin");
+        String m = assertThrows(ConfigurationException.class, () -> registry(oidc)).getMessage();
+        assertTrue(m.contains("anonymous-role is only used with dashboard.auth.mode: none"), m);
+    }
+
+    @Test
+    void oneInstanceFromTheEnvironmentIsEnoughWithoutLogin() {
+        Map<String, String> p = new HashMap<>();
+        p.put("dashboard.auth.mode", "none");
+        p.put("dashboard.doco-cd.url", "http://192.168.1.10:8090/");
+        p.put("dashboard.doco-cd.api-key", "key");
+        p.put("dashboard.doco-cd.logs-url", "http://victorialogs:9428");
+        Registry r = registry(p);
+        var instance = r.instance(Registry.ENV_INSTANCE).orElseThrow();
+        assertEquals("http://192.168.1.10:8090", instance.url().toString());
+        assertEquals("192.168.1.10", instance.publishedHost().orElseThrow());
+        assertEquals("docker", instance.logs().orElseThrow().host());
+        var tenant = r.tenant(Registry.DEFAULT_TENANT).orElseThrow();
+        assertEquals(java.util.List.of(Registry.ENV_INSTANCE), tenant.instances());
+        assertFalse(tenant.restricted());
+
+        // with OIDC, a tenant is still required
+        p.remove("dashboard.auth.mode");
+        assertThrows(ConfigurationException.class, () -> registry(p));
+    }
+
+    @Test
+    void theEnvironmentInstanceIsValidatedLikeAnyOther() {
+        Map<String, String> p = valid();
+        p.put("dashboard.doco-cd.api-key", "key");
+        String m = assertThrows(ConfigurationException.class, () -> registry(p)).getMessage();
+        assertTrue(m.contains("DOCO_CD_API_KEY is set, but DOCO_CD_URL is not"), m);
+
+        p.put("dashboard.doco-cd.url", "ftp://nope");
+        p.put("dashboard.instances.doco-cd.url", "https://other.example.com");
+        p.put("dashboard.instances.doco-cd.api-key", "k");
+        m = assertThrows(ConfigurationException.class, () -> registry(p)).getMessage();
+        assertTrue(m.contains("dashboard.instances also has an instance 'doco-cd'"), m);
+
+        p.remove("dashboard.instances.doco-cd.url");
+        p.remove("dashboard.instances.doco-cd.api-key");
+        p.remove("dashboard.doco-cd.api-key");
+        m = assertThrows(ConfigurationException.class, () -> registry(p)).getMessage();
+        assertTrue(m.contains("dashboard.doco-cd (DOCO_CD_*).url must be an absolute http(s) URL"), m);
+        assertTrue(m.contains("dashboard.doco-cd (DOCO_CD_*): api-key or api-key-file is required"), m);
     }
 }

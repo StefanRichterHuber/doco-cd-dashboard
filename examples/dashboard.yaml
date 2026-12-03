@@ -7,6 +7,14 @@ dashboard:
   metrics-retention: 24h
   # OIDC groups that are admin in every tenant and may see the Connections page.
   admin-groups: [platform-admins]
+  # Login. Default: OpenID Connect (see README). none: no login at all, everyone has anonymous-role in every
+  # tenant; only for networks you trust (docs/configuration.md, "Without login").
+  # auth:
+  #   mode: none
+  #   anonymous-role: viewer
+  # Links and facts derived from labels and ports (docs/annotations.md); turn providers off by id.
+  # annotations:
+  #   disabled: [watchtower]
 
   # ---- doco-cd instances ----
   instances:
@@ -14,14 +22,17 @@ dashboard:
       name: Production
       # doco-cd's HTTP_PORT (the one that serves webhooks and /v1/api), without /v1
       url: https://cd.example.com
-      # A key from doco-cd's API_KEYS. Its role caps what anyone can do through the dashboard (see README).
+      # A key from doco-cd's API_KEYS. Its role caps what anyone can do through the dashboard (docs/configuration.md).
       api-key: ${DOCO_PROD_API_KEY}
       # Optional: doco-cd's METRICS_PORT; enables the Metrics tab and the version display
       metrics-url: http://doco-cd-prod:9120/metrics
-      # Optional: container logs of this host's projects from VictoriaLogs (README, "Logs")
+      # Optional: container logs of this host's projects from VictoriaLogs (docs/logs.md)
       logs:
         url: http://victorialogs:9428
         host: prod-docker-1
+      # Optional: where published ports are reachable, for their links. Default: the host of url, none when it is
+      # a single-label name such as http://doco-cd.
+      published-host: docker-1.example.com
     staging:
       name: Staging (Swarm)
       url: https://cd.staging.example.com

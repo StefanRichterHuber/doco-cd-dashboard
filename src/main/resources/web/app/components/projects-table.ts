@@ -1,7 +1,7 @@
 // Compose projects of an instance with their state, source and actions.
 import { LitElement, css, html, nothing } from 'lit';
 import { projectBadge, shared } from './shared';
-import type { Can, Project } from '../api';
+import type { Annotation, Can, LinkAnnotation, Project } from '../api';
 import { sha } from '../format';
 import { deleteProject, projectAction } from './actions';
 
@@ -35,9 +35,45 @@ export class ProjectsTable extends LitElement {
     `,
   ];
 
+  /** The link a project-wide annotation derived from the given label, e.g. the repository's web page. */
+  private link(p: Project, label: string, icon: string): LinkAnnotation | undefined {
+    return p.annotations?.find(
+      (a): a is LinkAnnotation => a.kind === 'link' && a.icon === icon && a.labels.includes(label),
+    );
+  }
+
+  /** What the list shows of a project's annotations: those meant for a summary, without the source links. */
+  private summary(p: Project): Annotation[] {
+    const seen = new Set<string>();
+    return p.containers
+      .flatMap((c) => c.annotations ?? [])
+      .filter((a) => a.summary)
+      .filter((a) => {
+        const key = a.kind === 'link' ? a.url : `${a.kind}|${(a as { text?: string }).text ?? ''}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  }
+
   private act(p: Project, action: string) {
     if (action === 'delete') deleteProject(this.tenant, this.instance, p.name, p.context);
     else projectAction(this.tenant, this.instance, p.name, p.context, action);
+  }
+
+  private repository(p: Project) {
+    if (!p.repository) return html`<span class="muted">not deployed by doco-cd</span>`;
+    const link = this.link(p, 'cd.doco.source.url', 'code-branch');
+    return link
+      ? html`<a href=${link.url} target="_blank" rel="noopener noreferrer" title=${link.url}>${p.repository}</a>`
+      : p.repository;
+  }
+
+  private revision(p: Project) {
+    const link = this.link(p, 'cd.doco.deployment.target.sha', 'code-commit');
+    return link
+      ? html`<a href=${link.url} target="_blank" rel="noopener noreferrer" title=${link.url}>${sha(p.revision)}</a>`
+      : sha(p.revision);
   }
 
   render() {
@@ -63,6 +99,7 @@ export class ProjectsTable extends LitElement {
               ${multiContext ? html`<th>Context</th>` : nothing}
               <th>Repository</th>
               <th>Revision</th>
+              <th>Links</th>
               <th class="right">Containers</th>
               ${this.can.operate ? html`<th class="right">Actions</th>` : nothing}
             </tr></thead>
@@ -74,9 +111,10 @@ export class ProjectsTable extends LitElement {
                     ${p.deployment && p.deployment !== p.name ? html`<div class="muted small">${p.deployment}</div>` : nothing}</td>
                   <td title=${p.status ? `docker compose: ${p.status}` : ''}><dcd-status variant=${projectBadge(p).variant} label=${projectBadge(p).label}></dcd-status></td>
                   ${multiContext ? html`<td>${p.context}</td>` : nothing}
-                  <td class="wrap">${p.repository ?? html`<span class="muted">not deployed by doco-cd</span>`}
+                  <td class="wrap">${this.repository(p)}
                     ${p.reference ? html`<div class="muted small">${p.reference}</div>` : nothing}</td>
-                  <td class="mono" title=${p.revision ?? ''}>${sha(p.revision)}</td>
+                  <td class="mono" title=${p.revision ?? ''}>${this.revision(p)}</td>
+                  <td><dcd-annotations compact max="3" .annotations=${this.summary(p)}></dcd-annotations></td>
                   <td class="right num">${p.containers.length}</td>
                   ${this.can.operate
                     ? html`<td class="right">

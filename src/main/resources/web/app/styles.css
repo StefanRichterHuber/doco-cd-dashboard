@@ -70,6 +70,10 @@ body {
   flex: 1;
 }
 
+.topbar .no-login {
+  white-space: nowrap;
+}
+
 .topbar .user,
 .topbar .tenant-name {
   font-size: var(--wa-font-size-s);

@@ -28,6 +28,7 @@
               "Labels": {
                 "com.docker.stack.namespace": "monitoring",
                 "cd.doco.source.name": "github.com/acme/infra",
+                "cd.doco.source.url": "https://github.com/acme/infra.git",
                 "cd.doco.deployment.target.sha": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
               },
               "TaskTemplate": {
@@ -40,6 +41,9 @@
                   "Replicas": 1
                 }
               }
+            },
+            "Endpoint": {
+              "Ports": []
             },
             "ServiceStatus": {
               "RunningTasks": 1,
@@ -60,7 +64,10 @@
               "Labels": {
                 "com.docker.stack.namespace": "monitoring",
                 "cd.doco.source.name": "github.com/acme/infra",
-                "cd.doco.deployment.target.sha": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"
+                "cd.doco.source.url": "https://github.com/acme/infra.git",
+                "cd.doco.deployment.target.sha": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+                "traefik.http.routers.grafana.rule": "Host(`grafana.example.com`)",
+                "traefik.http.routers.grafana.tls.certresolver": "le"
               },
               "TaskTemplate": {
                 "ContainerSpec": {
@@ -72,6 +79,16 @@
                   "Replicas": 2
                 }
               }
+            },
+            "Endpoint": {
+              "Ports": [
+                {
+                  "Protocol": "tcp",
+                  "TargetPort": 3000,
+                  "PublishedPort": 3000,
+                  "PublishMode": "ingress"
+                }
+              ]
             },
             "ServiceStatus": {
               "RunningTasks": 1,

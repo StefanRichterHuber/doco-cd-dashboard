@@ -13,5 +13,5 @@ public record ComposeContainer(@JsonProperty("ID") String id, @JsonProperty("Nam
         @JsonProperty("Service") String service, @JsonProperty("State") String state,
         @JsonProperty("Status") String status, @JsonProperty("Health") String health,
         @JsonProperty("ExitCode") Integer exitCode, @JsonProperty("Labels") Map<String, String> labels,
-        @JsonProperty("Networks") List<String> networks) {
+        @JsonProperty("Networks") List<String> networks, @JsonProperty("Publishers") List<PortBinding> publishers) {
 }

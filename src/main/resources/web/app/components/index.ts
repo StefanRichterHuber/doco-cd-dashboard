@@ -1,6 +1,7 @@
 // Registers all custom elements of the dashboard.
 import './shared';
 import './status-badge';
+import './annotations/annotations';
 import './confirm-dialog';
 import './section-error';
 import './bar-chart';

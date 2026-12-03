@@ -16,10 +16,12 @@ public record InstanceSnapshot(String instance, Instant fetchedAt, Connection co
 
     /**
      * Whether a browser would see the same: equal sections and connection state, ignoring when and how fast the
-     * instance was checked, and the clock reading of the sync window report.
+     * instance was checked, the clock reading of the sync window report, and the age in containers' status text
+     * ("Up 35 minutes"), which changes by itself.
      */
     public boolean sameContentAs(InstanceSnapshot other) {
-        return other != null && swarm == other.swarm && runs.equals(other.runs) && projects.equals(other.projects)
+        return other != null && swarm == other.swarm && runs.equals(other.runs)
+                && projectsWithoutAge(projects).equals(projectsWithoutAge(other.projects))
                 && stacks.equals(other.stacks) && jobs.equals(other.jobs)
                 && windowsWithoutTime(syncWindows).equals(windowsWithoutTime(other.syncWindows))
                 && sameConnection(connection, other.connection);
@@ -29,6 +31,12 @@ public record InstanceSnapshot(String instance, Instant fetchedAt, Connection co
         return a.state() == b.state() && Objects.equals(a.message(), b.message())
                 && Objects.equals(a.version(), b.version()) && Objects.equals(a.metricsUp(), b.metricsUp())
                 && Objects.equals(a.metricsError(), b.metricsError());
+    }
+
+    private static Section<List<ProjectRow>> projectsWithoutAge(Section<List<ProjectRow>> s) {
+        return s.data() == null ? s
+                : new Section<>(s.data().stream().map(ProjectRow::withoutAge).toList(), s.error(), s.status(),
+                        s.permission());
     }
 
     private static Section<SyncWindowReport> windowsWithoutTime(Section<SyncWindowReport> s) {

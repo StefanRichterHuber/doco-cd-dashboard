@@ -24,7 +24,8 @@ public final class Views {
     public record TenantRef(String id, String name, String role) {
     }
 
-    public record Me(String user, boolean globalAdmin, List<TenantRef> tenants) {
+    /** The current user; noLogin: the dashboard runs without login, everyone is "anonymous". */
+    public record Me(String user, boolean globalAdmin, List<TenantRef> tenants, boolean noLogin) {
     }
 
     /** What the user may do in the tenant. */
