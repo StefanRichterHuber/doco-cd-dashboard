@@ -44,7 +44,7 @@ dashboard:
       name: Staging (Swarm)
       url: https://cd.staging.example.com
       api-key-file: /run/secrets/doco-staging-api-key
-      swarm: auto          # auto | true | false
+      swarm: auto          # auto | true | false; false on hosts that are no Swarm manager
       contexts: [default]  # Docker contexts doco-cd manages on this host
       timeout: 10s         # reading state
       action-timeout: 120s # start, stop, deploy ...

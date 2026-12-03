@@ -69,6 +69,17 @@ class ApiTest {
 
     @Test
     @TestSecurity(user = "dev", roles = "acme-dev")
+    void anInstanceThatIsNoSwarmManagerIsNotAskedForStacksOnEveryRefresh() {
+        // alpha (swarm: auto) answered "not a swarm manager" in the refresh before each test
+        monitor.refreshAll();
+        wiremock.verifyThat(0, getRequestedFor(urlPathEqualTo("/alpha/v1/api/stacks")));
+        wiremock.verifyThat(getRequestedFor(urlPathEqualTo("/beta/v1/api/stacks")));
+        given().get("/api/t/acme/i/alpha").then().statusCode(200)
+                .body("stacks.error", is("not a Swarm instance"));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
     void viewerSeesTheTenantOverview() {
         given().get("/api/t/acme").then().statusCode(200)
                 .body("tenant.role", is("viewer"))

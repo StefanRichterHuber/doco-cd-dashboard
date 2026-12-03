@@ -122,7 +122,7 @@ All keys are under `dashboard:`.
 | `.prometheus.url` | – | Prometheus-compatible API, e.g. `http://prometheus:9090`; shows this host's alerts (see [Alerts](alerts.md)) |
 | `.prometheus.labels` | – | Label values all of this host's alerts carry, e.g. `host: prod-docker-1` |
 | `.contexts` | `[default]` | Docker contexts doco-cd manages on this host |
-| `.swarm` | `auto` | `auto`, `true` or `false`: whether to show stacks |
+| `.swarm` | `auto` | `auto`, `true` or `false`: whether to show stacks. `auto` asks doco-cd; after a "not a Swarm manager" answer it asks again only once an hour, since doco-cd logs each such answer as an error. `false` never asks |
 | `.timeout` / `.action-timeout` | `10s` / `120s` | For reading state / for actions |
 | `.tls.trust-store`, `.tls.trust-store-password` | – | PKCS12 or JKS trust store for a private CA |
 | `.tls.insecure` | `false` | Accept any certificate (testing only) |

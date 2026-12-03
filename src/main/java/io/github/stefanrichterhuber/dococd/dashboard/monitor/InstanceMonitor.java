@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -59,6 +60,11 @@ public class InstanceMonitor {
     public static final String LABEL_JOB = "cd.doco.job.enabled";
 
     private static final int RUN_LIMIT = 200;
+    /**
+     * With swarm: auto, how long an instance that answered "not a Swarm manager" is not asked for stacks again. Every
+     * such question is an error line in doco-cd's log.
+     */
+    static final Duration SWARM_RECHECK = Duration.ofHours(1);
 
     private final Registry registry;
     private final DocoCdClients clients;
@@ -67,6 +73,8 @@ public class InstanceMonitor {
     private final Annotations annotations;
     private final AlertsMonitor alerts;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    /** Instance id to the time its stacks are asked for again (swarm: auto, after a "not a Swarm manager" answer). */
+    private final Map<String, Instant> noSwarmUntil = new ConcurrentHashMap<>();
 
     @Inject
     public InstanceMonitor(Registry registry, DocoCdClients clients, SnapshotStore store, MetricsScraper metrics,
@@ -311,6 +319,10 @@ public class InstanceMonitor {
         if (def.swarm() == SwarmMode.FALSE) {
             return new StacksResult(false, Section.notApplicable("not a Swarm instance"));
         }
+        Instant until = noSwarmUntil.get(def.id());
+        if (def.swarm() == SwarmMode.AUTO && until != null && Instant.now().isBefore(until)) {
+            return new StacksResult(false, Section.notApplicable("not a Swarm instance"));
+        }
         try {
             List<StackService> services = new ArrayList<>();
             for (String context : def.contexts()) {
@@ -320,11 +332,16 @@ public class InstanceMonitor {
                 }
             }
             services.sort(Comparator.comparing((StackService s) -> s.stack()).thenComparing(s -> s.name()));
+            noSwarmUntil.remove(def.id());
             return new StacksResult(true, Section.ok(services));
         } catch (DocoCdException e) {
             boolean noSwarm = e.status() == 500 && e.upstreamMessage() != null
                     && e.upstreamMessage().toLowerCase().contains("swarm");
             if (noSwarm && def.swarm() == SwarmMode.AUTO) {
+                if (noSwarmUntil.put(def.id(), Instant.now().plus(SWARM_RECHECK)) == null) {
+                    LOG.infof("%s is not a Swarm manager; asking for its stacks again every %s (set swarm: false to "
+                            + "never ask)", def.name(), SWARM_RECHECK);
+                }
                 return new StacksResult(false, Section.notApplicable("not a Swarm instance"));
             }
             if (e.status() == 404) {
