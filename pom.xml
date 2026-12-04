@@ -28,7 +28,7 @@
         <skipITs>true</skipITs>
         <surefire-plugin.version>3.6.1</surefire-plugin.version>
         <web-bundler.version>4.0.0</web-bundler.version>
-        <ngrok.version>4.0.0</ngrok.version>
+        <ngrok.version>4.0.1</ngrok.version>
         <wiremock-ext.version>2.0.0</wiremock-ext.version>
         <jacoco.version>0.8.16</jacoco.version>
         <mvnpm.lit.version>3.3.3</mvnpm.lit.version>
