@@ -434,6 +434,8 @@ class ApiTest {
                 .body("charts[0].queries[0]", org.hamcrest.Matchers.containsString(
                         "{host=\"alpha-host\",container_label_com_docker_compose_project=\"shop-web\"}"))
                 .body("charts[2].series.label", org.hamcrest.Matchers.contains("received", "sent"))
+                // CPU and memory per service and the declared requests by code add up to a whole; network does not
+                .body("charts.stacked", org.hamcrest.Matchers.contains(true, true, false, false, false, true))
                 .body("charts[3].error", org.hamcrest.Matchers.containsString("not a valid metric id"))
                 .body("charts[3].queries", org.hamcrest.Matchers.empty())
                 // a query that matches nothing: no series, no error

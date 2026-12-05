@@ -50,18 +50,27 @@ public class PrometheusMetrics {
     public record Part(String query, String legend) {
     }
 
-    /** A chart before it ran: its queries, or why it cannot run. */
-    public record ChartSpec(String id, String title, String unit, List<Part> parts, String error) {
+    /**
+     * A chart before it ran: its queries, or why it cannot run. stacked: its series are parts of a whole, drawn as
+     * stacked areas so that their top is the total.
+     */
+    public record ChartSpec(String id, String title, String unit, List<Part> parts, String error, boolean stacked) {
+        public ChartSpec(String id, String title, String unit, List<Part> parts, String error) {
+            this(id, title, unit, parts, error, false);
+        }
     }
 
     /** A line of a chart: its name and one value per column (null where there is none). */
     public record Series(String label, Double[] values) {
     }
 
-    /** A chart as the browser gets it. queries are the PromQL that ran; note says when series were left out. */
+    /**
+     * A chart as the browser gets it. queries are the PromQL that ran; note says when series were left out; stacked:
+     * draw the series as stacked areas.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Chart(String id, String title, String unit, List<Series> series, List<String> queries, String error,
-            String note) {
+            String note, boolean stacked) {
     }
 
     /** Charts of one time range; columns are the times of the points. */
@@ -87,11 +96,16 @@ public class PrometheusMetrics {
 
     /** Filesystems that are not disks. */
     static final String PSEUDO_FS = "tmpfs|overlay|squashfs|nsfs|ramfs|devtmpfs|autofs|fuse.lxcfs";
-    /** Network devices of the host itself, not containers or bridges. */
-    static final String PSEUDO_NET = "lo|veth.*|br-.*|docker.*|virbr.*";
+    /**
+     * Interfaces left out of every network sum: loopback, and those that only pass on traffic of other interfaces,
+     * which a sum would count again. Bridges (Docker's br-* and docker*, QNAP's br0, libvirt's virbr*, LXC/LXD's
+     * lxcbr*, lxdbr*), bonds (their member NICs carry the same traffic), veths (the host's ends of containers) and
+     * dummies. What is left are the physical NICs (eth*, en*, wlan*, ...).
+     */
+    static final String PSEUDO_NET = "lo|veth.*|br-.*|br[0-9]+|bond.*|docker.*|virbr.*|lxcbr.*|lxdbr.*|dummy.*";
     /**
      * The interfaces a container's network sum counts: a container on the host network (network_mode: host) sees all
-     * the host's interfaces, and its bridges and veths would count the other containers' traffic again.
+     * the host's interfaces, and the bridges, bonds and veths among them would count the same traffic again.
      */
     static final String CONTAINER_NET = "interface!~" + PromQL.quote(PSEUDO_NET);
 
@@ -122,9 +136,10 @@ public class PrometheusMetrics {
         return List.of(
                 new ChartSpec("cpu", "CPU", "cores", List.of(new Part(byService
                         + "(rate(" + PromQL.selector("container_cpu_usage_seconds_total", labels) + window + "))",
-                        service)), null),
+                        service)), null, true),
                 new ChartSpec("memory", "Memory", "bytes", List.of(new Part(byService
-                        + "(" + PromQL.selector("container_memory_working_set_bytes", labels) + ")", service)), null),
+                        + "(" + PromQL.selector("container_memory_working_set_bytes", labels) + ")", service)), null,
+                        true),
                 new ChartSpec("network", "Network", "bytes/s", List.of(
                         new Part("sum(rate("
                                 + PromQL.selector("container_network_receive_bytes_total", labels, CONTAINER_NET)
@@ -147,10 +162,10 @@ public class PrometheusMetrics {
         return List.of(
                 new ChartSpec("cpu", "CPU by project", "cores", List.of(new Part(byProject + "(rate("
                         + PromQL.selector("container_cpu_usage_seconds_total", p.labels(), matcher) + window + "))",
-                        project)), null),
+                        project)), null, true),
                 new ChartSpec("memory", "Memory by project", "bytes", List.of(new Part(byProject + "("
                         + PromQL.selector("container_memory_working_set_bytes", p.labels(), matcher) + ")", project)),
-                        null),
+                        null, true),
                 new ChartSpec("network", "Network of all containers", "bytes/s", List.of(
                         new Part("sum(rate(" + PromQL.selector("container_network_receive_bytes_total", p.labels(),
                                 matcher, CONTAINER_NET) + window + "))", "received"),
@@ -191,7 +206,7 @@ public class PrometheusMetrics {
             return new ChartSpec(id, m.title(), m.unit(), List.of(), m.error());
         }
         String query = m.query().replace(CustomMetrics.RATE_INTERVAL, PromQL.duration(w));
-        return new ChartSpec(id, m.title(), m.unit(), List.of(new Part(query, m.legend())), null);
+        return new ChartSpec(id, m.title(), m.unit(), List.of(new Part(query, m.legend())), null, m.stack());
     }
 
     // ---- running them ----
@@ -209,7 +224,8 @@ public class PrometheusMetrics {
         List<Chart> charts = new ArrayList<>();
         running.forEach((spec, futures) -> {
             if (spec.error() != null) {
-                charts.add(new Chart(spec.id(), spec.title(), spec.unit(), List.of(), List.of(), spec.error(), null));
+                charts.add(new Chart(spec.id(), spec.title(), spec.unit(), List.of(), List.of(), spec.error(), null,
+                        spec.stacked()));
                 return;
             }
             List<Series> series = new ArrayList<>();
@@ -231,7 +247,7 @@ public class PrometheusMetrics {
             String note = dropped > 0 ? "The " + series.size() + " largest series are shown; " + dropped
                     + " more were left out." : null;
             charts.add(new Chart(spec.id(), spec.title(), spec.unit(), series,
-                    spec.parts().stream().map(Part::query).toList(), error, note));
+                    spec.parts().stream().map(Part::query).toList(), error, note, spec.stacked()));
         });
         List<String> columns = new ArrayList<>(steps);
         for (int i = 0; i < steps; i++) {

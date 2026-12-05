@@ -1,6 +1,7 @@
 package io.github.stefanrichterhuber.dococd.dashboard.prometheus;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -31,7 +32,7 @@ class CustomMetricsTest {
         assertEquals(List.of("battery", "messages"), metrics.stream().map(CustomMetric::id).toList());
         var battery = metrics.getFirst();
         assertEquals(new CustomMetric("battery", "app", "Battery", "percent", "zigbee2mqtt_device_battery",
-                "{{device}}", null), battery);
+                "{{device}}", false, null), battery);
         var messages = metrics.get(1);
         assertEquals("messages", messages.title(), "the id is the title when there is none");
         assertNull(messages.unit());
@@ -46,14 +47,31 @@ class CustomMetricsTest {
         labels.put("doco-cd-dashboard.metric.long", "x".repeat(CustomMetrics.MAX_QUERY + 1));
         labels.put("doco-cd-dashboard.metric.weird.query", "up");
         labels.put("doco-cd-dashboard.metric.weird.unit", "furlongs");
+        labels.put("doco-cd-dashboard.metric.wobbly.query", "up");
+        labels.put("doco-cd-dashboard.metric.wobbly.stack", "yes");
         var metrics = parse(new ServiceLabels("app", labels));
-        assertEquals(4, metrics.size());
+        assertEquals(5, metrics.size());
         metrics.forEach(m -> assertNull(m.query(), m.id() + " must not run"));
         assertTrue(metrics.get(0).error().contains("'Bad_ID' is not a valid metric id"), metrics.get(0).error());
         assertTrue(metrics.get(1).error().contains("longer than 1000"), metrics.get(1).error());
         assertTrue(metrics.get(2).error().contains("No query: set doco-cd-dashboard.metric.notitle"),
                 metrics.get(2).error());
         assertTrue(metrics.get(3).error().contains("Unknown unit 'furlongs'"), metrics.get(3).error());
+        assertTrue(metrics.get(4).error().contains("stack is true or false, not 'yes'"), metrics.get(4).error());
+    }
+
+    @Test
+    void aMetricCanBeStacked() {
+        var metrics = parse(new ServiceLabels("app", Map.of(
+                "doco-cd-dashboard.metric.levels.query", "sum by (level) (rate(log_lines_total[$__rate_interval]))",
+                "doco-cd-dashboard.metric.levels.stack", "true",
+                "doco-cd-dashboard.metric.flat.query", "up",
+                "doco-cd-dashboard.metric.flat.stack", "False")));
+        // "stack" is a field, not part of the id (before, levels.stack became a metric of its own)
+        assertEquals(List.of("flat", "levels"), metrics.stream().map(CustomMetric::id).toList());
+        assertFalse(metrics.get(0).stack());
+        assertTrue(metrics.get(1).stack());
+        assertNull(metrics.get(1).error());
     }
 
     @Test

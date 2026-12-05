@@ -7,7 +7,7 @@ shows these metrics:
 | --- | --- | --- |
 | CPU, memory and network of a project's containers, per service | Project page, **Metrics** card | cAdvisor |
 | Current CPU and memory of each project, and their sum | Projects table of the instance; the sum also on the instance's card in the overview | cAdvisor |
-| CPU and memory per project and the network of all containers, over time | Instance page, **Containers** tab | cAdvisor |
+| CPU and memory per project (stacked, so the top is the instance's total) and the network of all containers, over time | Instance page, **Containers** tab | cAdvisor |
 | CPU, memory, load, network, uptime and filesystems of the Docker host | Instance page, **Host** tab | node-exporter |
 | Metrics a project declares, e.g. an app's requests or a device's battery | Project page, **Metrics** card | anything in Prometheus |
 
@@ -108,13 +108,16 @@ file:
 services:
   ntfy:
     labels:
-      # short form: the id and the query
-      doco-cd-dashboard.metric.messages: sum(rate(ntfy_messages_published_success[$__rate_interval]))
+      # short form: the id and the query ($$ is a literal $ in compose files)
+      doco-cd-dashboard.metric.messages: sum(rate(ntfy_messages_published_success[$$__rate_interval]))
       # long form
       doco-cd-dashboard.metric.battery.query: zigbee2mqtt_device_battery
       doco-cd-dashboard.metric.battery.title: Battery
       doco-cd-dashboard.metric.battery.unit: percent
       doco-cd-dashboard.metric.battery.legend: "{{friendly_name}}"
+      # parts of a whole: stacked areas, the top edge is the total
+      doco-cd-dashboard.metric.levels.query: sum by (level) (rate(log_lines_total{host="prod-docker-1"}[$$__rate_interval]))
+      doco-cd-dashboard.metric.levels.stack: "true"
 ```
 
 | Label `doco-cd-dashboard.metric.<id>...` | |
@@ -123,14 +126,17 @@ services:
 | `<id>.title` | Chart title (default: the id) |
 | `<id>.unit` | `count`, `bytes`, `bytes/s`, `seconds`, `percent` (0–100), `ratio` (0–1) or `cores` (1 = one core, shown as %); without it, plain numbers |
 | `<id>.legend` | Name of each series, with `{{label}}` for its label values; default: its labels as `name=value` |
+| `<id>.stack` | `true`: the series are parts of a whole (requests by status, log lines by level), drawn as stacked areas whose top edge is the total; the tooltip and the values table add the total. Default `false`: one line per series |
 
 - `<id>`: lower-case letters, digits and dashes. Each project shows up to 12 metrics, in the order of their ids.
 - `$__rate_interval` becomes the window that suits the range: two steps, at least two minutes.
 - The query runs as written. The dashboard adds no labels, so narrow it to the right host or job yourself.
 - Each chart keeps the 20 largest series.
 - When several services declare the same id differently, the first service by name wins.
-- A definition with a mistake (an invalid id, no query, an unknown unit) shows as a chart with the error, as does a
-  query Prometheus rejects.
+- A definition with a mistake (an invalid id, no query, an unknown unit, a `stack` other than `true` or `false`) shows
+  as a chart with the error, as does a query Prometheus rejects.
+- In compose files write `$$__rate_interval`, as above: compose would replace `$__rate_interval` by an empty
+  variable, and Prometheus would reject the query.
 
 ## Who sees what
 
@@ -146,8 +152,12 @@ services:
 
 ## Limits
 
-- Network sums leave out loopback, bridges and veths (`lo`, `br-*`, `veth*`, `docker*`, `virbr*`). A container on
-  the host network (`network_mode: host`) still shows the traffic of the host's real interfaces, not only its own.
+- Network sums count only interfaces that carry their own traffic. They leave out loopback and the interfaces that
+  pass on the traffic of others: bridges (`br-*`, `br0`, `docker*`, `virbr*`, `lxcbr*`, `lxdbr*`), bonds (`bond*`,
+  whose member NICs carry the same traffic), veths and dummies. On a NAS whose NIC sits in a bridge (QNAP: `eth2` in
+  `br0`) the traffic would otherwise count twice. For node-exporter on such a host,
+  `--collector.netdev.device-include=^eth[0-9]+$` keeps only the NICs in the first place.
+- A container on the host network (`network_mode: host`) shows the traffic of the host's NICs, not only its own.
 
 - Container and host metrics cover the instance's first Docker context: the host the labels describe.
 - Swarm stacks have no metrics yet.
