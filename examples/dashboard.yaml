@@ -17,6 +17,9 @@ dashboard:
   # Links and facts derived from labels and ports (docs/annotations.md); turn providers off by id.
   # annotations:
   #   disabled: [watchtower]
+  # Leave out Compose projects doco-cd did not deploy, on every instance without its own setting. A single project
+  # hides with the label doco-cd-dashboard.hidden=true (docs/configuration.md, "Hiding projects").
+  # hide-unmanaged-projects: true
 
   # ---- doco-cd instances ----
   instances:
@@ -44,6 +47,8 @@ dashboard:
       # Optional: where published ports are reachable, for their links. Default: the host of url, none when it is
       # a single-label name such as http://doco-cd.
       published-host: docker-1.example.com
+      # Optional: overrides hide-unmanaged-projects for this instance
+      # hide-unmanaged-projects: false
     staging:
       name: Staging (Swarm)
       url: https://cd.staging.example.com

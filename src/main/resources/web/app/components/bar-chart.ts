@@ -1,7 +1,9 @@
 // Stacked bar chart in SVG: one column per label, a hover tooltip per column, legend above the plot. Optional
-// markers (vertical lines between or in columns, e.g. deploys); a click on a column fires column-click.
+// markers (vertical lines between or in columns, e.g. deploys); a click on a column fires column-click; total adds
+// the column's sum to the tooltip.
 import { LitElement, css, html, nothing, svg } from 'lit';
 import { shared } from './shared';
+import { niceBinary } from './line-chart';
 
 export interface BarSeries {
   key: string;
@@ -35,6 +37,8 @@ export class BarChart extends LitElement {
     markers: { attribute: false },
     height: { type: Number },
     clickable: { type: Boolean },
+    total: { type: Boolean },
+    binary: { type: Boolean },
     width: { state: true },
     hover: { state: true },
   };
@@ -45,6 +49,10 @@ export class BarChart extends LitElement {
   declare markers: BarMarker[];
   declare height: number;
   declare clickable: boolean;
+  /** Show the sum of the column in the tooltip (with two or more series). */
+  declare total: boolean;
+  /** Round the axis on powers of 1024 (bytes). */
+  declare binary: boolean;
   declare width: number;
   declare hover: number | null;
 
@@ -60,6 +68,8 @@ export class BarChart extends LitElement {
     this.markers = [];
     this.height = HEIGHT;
     this.clickable = false;
+    this.total = false;
+    this.binary = false;
     this.width = 600;
     this.hover = null;
   }
@@ -129,6 +139,11 @@ export class BarChart extends LitElement {
         justify-content: space-between;
         gap: var(--wa-space-m);
       }
+      .tooltip .row.total {
+        border-top: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+        margin-top: 2px;
+        padding-top: 2px;
+      }
     `,
   ];
 
@@ -138,7 +153,8 @@ export class BarChart extends LitElement {
     const plotW = width - PAD.left - PAD.right;
     const plotH = HEIGHT - PAD.top - PAD.bottom;
     const totals = columns.map((c) => series.reduce((sum, s) => sum + (c.values[s.key] ?? 0), 0));
-    const max = niceMax(Math.max(0, ...totals));
+    const top = Math.max(0, ...totals);
+    const max = this.binary ? niceBinary(top) : niceMax(top);
     const step = columns.length ? plotW / columns.length : plotW;
     const barW = Math.max(2, Math.min(28, step * 0.7));
     const y = (v: number) => PAD.top + plotH - (v / max) * plotH;
@@ -194,7 +210,7 @@ export class BarChart extends LitElement {
           </g>`;
         })}
       </svg>
-      ${this.hover != null ? this.renderTooltip(this.hover, step, y(totals[this.hover])) : nothing}
+      ${this.hover != null ? this.renderTooltip(this.hover, step, y(totals[this.hover]), totals[this.hover]) : nothing}
     `;
   }
 
@@ -203,7 +219,7 @@ export class BarChart extends LitElement {
     this.dispatchEvent(new CustomEvent('column-click', { detail: { index }, bubbles: true, composed: true }));
   }
 
-  private renderTooltip(i: number, step: number, top: number) {
+  private renderTooltip(i: number, step: number, top: number, total: number) {
     const c = this.columns[i];
     const left = PAD.left + i * step + step / 2;
     const offset = this.series.length > 1 ? 28 : 0;
@@ -215,6 +231,9 @@ export class BarChart extends LitElement {
           <span class="num">${this.format(c.values[s.key] ?? 0)}</span>
         </div>`,
       )}
+      ${this.total && this.series.length > 1
+        ? html`<div class="row total"><strong>Total</strong><strong class="num">${this.format(total)}</strong></div>`
+        : nothing}
     </div>`;
   }
 }

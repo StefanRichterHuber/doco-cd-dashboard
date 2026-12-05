@@ -310,4 +310,17 @@ public class RegistryTest {
         assertTrue(m.contains("dashboard.doco-cd (DOCO_CD_*).url must be an absolute http(s) URL"), m);
         assertTrue(m.contains("dashboard.doco-cd (DOCO_CD_*): api-key or api-key-file is required"), m);
     }
+
+    @Test
+    void unmanagedProjectsAreShownUnlessTheInstanceOrTheDefaultHidesThem() {
+        Map<String, String> p = valid();
+        p.put("dashboard.instances.b.url", "https://cd2.example.com/");
+        p.put("dashboard.instances.b.api-key", "key");
+        assertFalse(registry(p).instance("a").orElseThrow().hideUnmanagedProjects());
+        p.put("dashboard.hide-unmanaged-projects", "true");
+        p.put("dashboard.instances.b.hide-unmanaged-projects", "false");
+        Registry r = registry(p);
+        assertTrue(r.instance("a").orElseThrow().hideUnmanagedProjects(), "the default applies");
+        assertFalse(r.instance("b").orElseThrow().hideUnmanagedProjects(), "the instance overrides it");
+    }
 }

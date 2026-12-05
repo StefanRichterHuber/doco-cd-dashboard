@@ -41,8 +41,8 @@ public final class CustomMetrics {
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]*");
 
     /**
-     * A declared metric; error is set when it cannot be shown (then query may be null). stack: its series are parts of
-     * a whole, drawn as stacked areas.
+     * A declared metric; error is set when it cannot be shown (then query may be null). stack: its series add up to a
+     * meaningful total (requests by status, log lines by level), so the chart starts as stacked areas.
      */
     public record CustomMetric(String id, String service, String title, String unit, String query, String legend,
             boolean stack, String error) {
@@ -122,7 +122,7 @@ public final class CustomMetrics {
             error = "stack is true or false, not '" + stack + "'";
         }
         return new CustomMetric(id, service, shown, unit, error == null ? query : null, legend,
-                "true".equalsIgnoreCase(stack), error);
+                error == null && "true".equalsIgnoreCase(stack), error);
     }
 
     private static boolean sameDefinition(CustomMetric a, CustomMetric b) {

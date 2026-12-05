@@ -1,7 +1,11 @@
 // Compose projects of an instance with their state, source and actions.
 import { LitElement, css, html, nothing } from 'lit';
-import { projectBadge, shared } from './shared';
+import { projectBadge, projectHealthy, shared } from './shared';
 import type { Alert, Annotation, Can, LinkAnnotation, Project, Resources } from '../api';
+import {
+  applyShow, compareBy, labelChoices, labelSelect, labelTest, nextSort, offeredLabels, showSelect, sortHeader, store,
+  stored, type ShowOption, type Sort,
+} from './list-controls';
 import { alertsBadge } from './alerts-list';
 import { bytes, percent, sha } from '../format';
 import { deleteProject, projectAction } from './actions';
@@ -15,6 +19,9 @@ export class ProjectsTable extends LitElement {
     tenant: {},
     instance: {},
     filter: { state: true },
+    sort: { state: true },
+    show: { state: true },
+    labels: { state: true },
   };
 
   declare projects: Project[];
@@ -26,6 +33,11 @@ export class ProjectsTable extends LitElement {
   declare tenant: string;
   declare instance: string;
   declare filter: string;
+  declare sort: Sort;
+  /** Values of the chosen SHOW options. */
+  declare show: string[];
+  /** The chosen Labels options (list-controls labelSelect). */
+  declare labels: string[];
 
   constructor() {
     super();
@@ -33,6 +45,43 @@ export class ProjectsTable extends LitElement {
     this.alerts = {};
     this.resources = null;
     this.filter = '';
+    this.sort = stored<Sort>('projects.sort', { key: 'name', desc: false });
+    this.show = stored<string[]>('projects.show', []);
+    this.labels = stored<string[]>('projects.labels', []);
+  }
+
+  private setSort(key: string) {
+    this.sort = nextSort(this.sort, key);
+    store('projects.sort', this.sort);
+  }
+
+  private setShow(values: string[]) {
+    this.show = values;
+    store('projects.show', values);
+  }
+
+  private setLabels(values: string[]) {
+    this.labels = values;
+    store('projects.labels', values);
+  }
+
+  /** CPU and memory of a project now; undefined for projects of another context or without series. */
+  private usageOf(p: Project) {
+    return this.resources?.context === p.context ? this.resources.projects[p.name] : undefined;
+  }
+
+  private sorted(rows: Project[]): Project[] {
+    const tie = (a: Project, b: Project) => a.name.localeCompare(b.name) || a.context.localeCompare(b.context);
+    const value: Record<string, (p: Project) => string | number | null | undefined> = {
+      name: (p) => p.name,
+      status: (p) => STATE_ORDER[p.state] ?? STATE_ORDER.UNKNOWN,
+      repository: (p) => p.repository,
+      revision: (p) => p.revision,
+      containers: (p) => p.containers.length,
+      cpu: (p) => this.usageOf(p)?.cpu,
+      memory: (p) => this.usageOf(p)?.memory,
+    };
+    return [...rows].sort(compareBy(value[this.sort.key] ?? value.name, this.sort.desc, tie));
   }
 
   static styles = [
@@ -46,7 +95,7 @@ export class ProjectsTable extends LitElement {
 
   /** CPU and memory cells of a project; empty for projects of another context or without series. */
   private usage(p: Project) {
-    const u = this.resources?.context === p.context ? this.resources.projects[p.name] : undefined;
+    const u = this.usageOf(p);
     return html`<td class="right num">${u?.cpu != null ? percent(u.cpu) : ''}</td>
       <td class="right num">${u?.memory != null ? bytes(u.memory) : ''}</td>`;
   }
@@ -111,29 +160,40 @@ export class ProjectsTable extends LitElement {
     const multiContext = new Set(this.projects.map((p) => p.context)).size > 1;
     const usage = this.resources != null && Object.keys(this.resources.projects).length > 0;
     const f = this.filter.toLowerCase();
-    const rows = this.projects.filter(
+    const matching = this.projects.filter(
       (p) => !f || p.name.toLowerCase().includes(f) || (p.repository ?? '').toLowerCase().includes(f),
     );
+    const choices = labelChoices(this.projects.map((p) => p.containers.map((c) => c.labels)));
+    const labelled = labelTest(offeredLabels(choices, this.labels));
+    // a project matches when one of its containers carries all chosen labels
+    const rows = this.sorted(applyShow(matching, SHOW, this.show)
+      .filter((p) => p.containers.some((c) => labelled(c.labels))));
+    const narrowed = rows.length !== this.projects.length;
+    const th = (label: string, key: string, cls = '', title = '') =>
+      sortHeader(label, key, this.sort, (k) => this.setSort(k), cls, title);
     return html`
       <div class="toolbar">
         <wa-input size="s" placeholder="Filter by name or repository" with-clear
           @input=${(e: Event) => (this.filter = (e.target as any).value ?? '')}>
           <wa-icon slot="start" name="magnifying-glass"></wa-icon>
         </wa-input>
-        <span class="muted small">${rows.length} ${rows.length === 1 ? 'project' : 'projects'}${this.totals(rows)}</span>
+        ${showSelect(SHOW, this.show, (v) => this.setShow(v))}
+        ${labelSelect(choices, this.labels, (v) => this.setLabels(v))}
+        <span class="muted small">${narrowed ? `${rows.length} of ${this.projects.length}` : rows.length}
+          ${this.projects.length === 1 ? 'project' : 'projects'}${this.totals(rows)}</span>
       </div>
       ${rows.length === 0
-        ? html`<div class="empty">No Compose projects.</div>`
+        ? html`<div class="empty">${narrowed ? 'No project matches the filter.' : 'No Compose projects.'}</div>`
         : html`<div class="scroll"><table>
             <thead><tr>
-              <th>Project</th>
-              <th>Status</th>
+              ${th('Project', 'name')}
+              ${th('Status', 'status', '', 'Sorted worst first: stopped, degraded, unknown, running, idle')}
               ${multiContext ? html`<th>Context</th>` : nothing}
-              <th>Repository</th>
-              <th>Revision</th>
+              ${th('Repository', 'repository')}
+              ${th('Revision', 'revision')}
               <th>Links</th>
-              <th class="right">Containers</th>
-              ${usage ? html`<th class="right" title="CPU now, 100 % = one core">CPU</th><th class="right">Memory</th>` : nothing}
+              ${th('Containers', 'containers', 'right')}
+              ${usage ? html`${th('CPU', 'cpu', 'right', 'CPU now, 100 % = one core')}${th('Memory', 'memory', 'right')}` : nothing}
               ${this.can.operate ? html`<th class="right">Actions</th>` : nothing}
             </tr></thead>
             <tbody>
@@ -175,5 +235,17 @@ export class ProjectsTable extends LitElement {
     `;
   }
 }
+
+/** Status order for sorting: ascending puts the projects that need attention first. */
+const STATE_ORDER: Record<Project['state'], number> = { STOPPED: 0, DEGRADED: 1, UNKNOWN: 2, RUNNING: 3, IDLE: 4 };
+
+const SHOW: ShowOption<Project>[] = [
+  { value: 'managed', label: 'Deployed by doco-cd', group: 'source', test: (p) => !!p.repository },
+  { value: 'unmanaged', label: 'Not deployed by doco-cd', group: 'source', test: (p) => !p.repository },
+  { value: 'healthy', label: 'Healthy', group: 'health', test: projectHealthy },
+  { value: 'unhealthy', label: 'Unhealthy', group: 'health', test: (p) => !projectHealthy(p) },
+  { value: 'services', label: 'With services', group: 'kind', test: (p) => p.services > 0 },
+  { value: 'jobs', label: 'With scheduled jobs', group: 'kind', test: (p) => p.jobs > 0 },
+];
 
 customElements.define('dcd-projects-table', ProjectsTable);

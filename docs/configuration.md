@@ -113,6 +113,7 @@ All keys are under `dashboard:`.
 | `auth.mode` | `oidc` | `none`: no login, see [Without login](#without-login) |
 | `auth.anonymous-role` | `viewer` | With `auth.mode: none`: the role everyone gets |
 | `public-url` | – | The dashboard's address, e.g. `https://dashboard.example.com`; for the project link in issues |
+| `hide-unmanaged-projects` | `false` | Leave out the Compose projects doco-cd did not deploy, on every instance without its own setting; see [Hiding projects](#hiding-projects) |
 | **`instances.<id>`** | | A doco-cd instance |
 | `.name` | id | Display name |
 | `.url` | required | doco-cd's `HTTP_PORT` base URL, without `/v1` |
@@ -129,6 +130,7 @@ All keys are under `dashboard:`.
 | `.tls.trust-store`, `.tls.trust-store-password` | – | PKCS12 or JKS trust store for a private CA |
 | `.tls.insecure` | `false` | Accept any certificate (testing only) |
 | `.published-host` | host of `.url`, none for a single-label name such as `doco-cd` | Host or IP address that published ports are reachable at; port links use it (see [Annotations](annotations.md)) |
+| `.hide-unmanaged-projects` | `hide-unmanaged-projects` | The same for this instance only |
 | **`repositories.<id>`** | | A Git repository deployed by the instances |
 | `.name` | id | Display name |
 | `.url` | required | Clone URL, as doco-cd uses it (HTTPS or SSH) |
@@ -168,6 +170,35 @@ Invalid dashboard configuration:
  - dashboard.instances.a.url must be an absolute http(s) URL: ftp://nope
  - dashboard.tenants.t.instances: unknown instance 'missing'
 ```
+
+## Hiding projects
+
+The dashboard shows every Compose project of an instance, also those doco-cd did not deploy (the projects list marks
+them "not deployed by doco-cd"). Two ways leave projects out:
+
+- **Projects doco-cd did not deploy**, on all instances or on one:
+
+  ```yaml
+  dashboard:
+    hide-unmanaged-projects: true      # DASHBOARD_HIDE_UNMANAGED_PROJECTS=true
+    instances:
+      nas:
+        hide-unmanaged-projects: false # this instance shows them anyway
+  ```
+
+- **One project**, with a label on any of its services:
+
+  ```yaml
+  services:
+    cleanup:
+      labels:
+        - doco-cd-dashboard.hidden=true
+  ```
+
+A hidden project is gone from the dashboard as if the tenant could not see it. It is left out of the projects list, the
+counts and health on the instance card, the CPU and memory sums, the "by project" charts and the alerts, and its project
+page answers 404. Its runs and scheduled jobs still show, since they belong to doco-cd and the repository. Reactions to
+alerts still reach it. A masked label (`masked-labels`) does not hide anything, because the dashboard does not see its value.
 
 ## Roles
 

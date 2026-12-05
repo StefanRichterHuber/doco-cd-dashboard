@@ -349,7 +349,9 @@ export interface MetricChart {
   queries: string[];
   error?: string;
   note?: string;
-  /** The series are parts of a whole: drawn as stacked areas. */
+  /** The series add up to a meaningful total, so the chart offers them as stacked areas. */
+  stackable: boolean;
+  /** The series are parts of a whole: the chart starts as stacked areas. */
   stacked: boolean;
 }
 

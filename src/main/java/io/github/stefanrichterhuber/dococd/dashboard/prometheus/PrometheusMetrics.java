@@ -51,12 +51,20 @@ public class PrometheusMetrics {
     }
 
     /**
-     * A chart before it ran: its queries, or why it cannot run. stacked: its series are parts of a whole, drawn as
-     * stacked areas so that their top is the total.
+     * A chart before it ran: its queries, or why it cannot run. stackable: its series add up to a meaningful total
+     * (e.g. CPU per service), so the browser offers them as stacked areas; stacked: it starts that way (the series are
+     * parts of a whole). A stacked chart is always stackable.
      */
-    public record ChartSpec(String id, String title, String unit, List<Part> parts, String error, boolean stacked) {
+    public record ChartSpec(String id, String title, String unit, List<Part> parts, String error, boolean stackable,
+            boolean stacked) {
+
+        public ChartSpec {
+            stackable = stackable || stacked;
+        }
+
+        /** A chart whose series do not add up. */
         public ChartSpec(String id, String title, String unit, List<Part> parts, String error) {
-            this(id, title, unit, parts, error, false);
+            this(id, title, unit, parts, error, false, false);
         }
     }
 
@@ -65,12 +73,12 @@ public class PrometheusMetrics {
     }
 
     /**
-     * A chart as the browser gets it. queries are the PromQL that ran; note says when series were left out; stacked:
-     * draw the series as stacked areas.
+     * A chart as the browser gets it. queries are the PromQL that ran; note says when series were left out; stackable
+     * and stacked: see {@link ChartSpec}.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Chart(String id, String title, String unit, List<Series> series, List<String> queries, String error,
-            String note, boolean stacked) {
+            String note, boolean stackable, boolean stacked) {
     }
 
     /** Charts of one time range; columns are the times of the points. */
@@ -136,41 +144,45 @@ public class PrometheusMetrics {
         return List.of(
                 new ChartSpec("cpu", "CPU", "cores", List.of(new Part(byService
                         + "(rate(" + PromQL.selector("container_cpu_usage_seconds_total", labels) + window + "))",
-                        service)), null, true),
+                        service)), null, true, true),
                 new ChartSpec("memory", "Memory", "bytes", List.of(new Part(byService
                         + "(" + PromQL.selector("container_memory_working_set_bytes", labels) + ")", service)), null,
-                        true),
+                        true, true),
                 new ChartSpec("network", "Network", "bytes/s", List.of(
                         new Part("sum(rate("
                                 + PromQL.selector("container_network_receive_bytes_total", labels, CONTAINER_NET)
                                 + window + "))", "received"),
                         new Part("sum(rate("
                                 + PromQL.selector("container_network_transmit_bytes_total", labels, CONTAINER_NET)
-                                + window + "))", "sent")), null));
+                                + window + "))", "sent")), null, true, false));
     }
 
     /**
      * CPU and memory per project and the network of all containers of an instance, summed up. projects: the projects
-     * the tenant sees, or null for all containers that belong to a Compose project.
+     * the tenant sees, or null for all containers that belong to a Compose project, except those in excluded (the
+     * hidden ones; only used when projects is null).
      */
-    public static List<ChartSpec> instanceCharts(PrometheusDef p, Set<String> projects, Duration w) {
-        String matcher = projects == null ? p.projectLabel() + "!=\"\""
-                : p.projectLabel() + "=~" + PromQL.quote(PromQL.anyOf(projects));
+    public static List<ChartSpec> instanceCharts(PrometheusDef p, Set<String> projects, Set<String> excluded,
+            Duration w) {
+        String matcher = projects != null ? p.projectLabel() + "=~" + PromQL.quote(PromQL.anyOf(projects))
+                : excluded == null || excluded.isEmpty() ? p.projectLabel() + "!=\"\""
+                        : p.projectLabel() + "!=\"\"," + p.projectLabel() + "!~"
+                                + PromQL.quote(PromQL.anyOf(excluded));
         String window = "[" + PromQL.duration(w) + "]";
         String byProject = "sum by (" + p.projectLabel() + ") ";
         String project = "{{" + p.projectLabel() + "}}";
         return List.of(
                 new ChartSpec("cpu", "CPU by project", "cores", List.of(new Part(byProject + "(rate("
                         + PromQL.selector("container_cpu_usage_seconds_total", p.labels(), matcher) + window + "))",
-                        project)), null, true),
+                        project)), null, true, true),
                 new ChartSpec("memory", "Memory by project", "bytes", List.of(new Part(byProject + "("
                         + PromQL.selector("container_memory_working_set_bytes", p.labels(), matcher) + ")", project)),
-                        null, true),
+                        null, true, true),
                 new ChartSpec("network", "Network of all containers", "bytes/s", List.of(
                         new Part("sum(rate(" + PromQL.selector("container_network_receive_bytes_total", p.labels(),
                                 matcher, CONTAINER_NET) + window + "))", "received"),
                         new Part("sum(rate(" + PromQL.selector("container_network_transmit_bytes_total", p.labels(),
-                                matcher, CONTAINER_NET) + window + "))", "sent")), null));
+                                matcher, CONTAINER_NET) + window + "))", "sent")), null, true, false));
     }
 
     /** CPU, memory, load and network of the Docker host (node-exporter). */
@@ -196,7 +208,7 @@ public class PrometheusMetrics {
                         new Part("sum(rate(" + PromQL.selector("node_network_receive_bytes_total", l, net) + window
                                 + "))", "received"),
                         new Part("sum(rate(" + PromQL.selector("node_network_transmit_bytes_total", l, net) + window
-                                + "))", "sent")), null));
+                                + "))", "sent")), null, true, false));
     }
 
     /** A metric a project declared; $__rate_interval becomes the rate window. */
@@ -206,7 +218,8 @@ public class PrometheusMetrics {
             return new ChartSpec(id, m.title(), m.unit(), List.of(), m.error());
         }
         String query = m.query().replace(CustomMetrics.RATE_INTERVAL, PromQL.duration(w));
-        return new ChartSpec(id, m.title(), m.unit(), List.of(new Part(query, m.legend())), null, m.stack());
+        return new ChartSpec(id, m.title(), m.unit(), List.of(new Part(query, m.legend())), null, m.stack(),
+                m.stack());
     }
 
     // ---- running them ----
@@ -225,7 +238,7 @@ public class PrometheusMetrics {
         running.forEach((spec, futures) -> {
             if (spec.error() != null) {
                 charts.add(new Chart(spec.id(), spec.title(), spec.unit(), List.of(), List.of(), spec.error(), null,
-                        spec.stacked()));
+                        false, false));
                 return;
             }
             List<Series> series = new ArrayList<>();
@@ -247,7 +260,7 @@ public class PrometheusMetrics {
             String note = dropped > 0 ? "The " + series.size() + " largest series are shown; " + dropped
                     + " more were left out." : null;
             charts.add(new Chart(spec.id(), spec.title(), spec.unit(), series,
-                    spec.parts().stream().map(Part::query).toList(), error, note, spec.stacked()));
+                    spec.parts().stream().map(Part::query).toList(), error, note, spec.stackable(), spec.stacked()));
         });
         List<String> columns = new ArrayList<>(steps);
         for (int i = 0; i < steps; i++) {

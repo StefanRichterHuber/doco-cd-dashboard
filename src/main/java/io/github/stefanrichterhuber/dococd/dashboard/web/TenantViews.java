@@ -148,6 +148,19 @@ public class TenantViews {
         return nonNull(s.projects().data()).stream().filter(p -> t.coversRepository(p.repository())).toList();
     }
 
+    /**
+     * The projects the dashboard shows the tenant: those it may see, without the ones hidden by label
+     * (doco-cd-dashboard.hidden) or, with hide-unmanaged-projects, those doco-cd did not deploy. Actions, issues and
+     * reactions still reach hidden projects; only the views leave them out.
+     */
+    static List<ProjectRow> shownProjects(TenantDef t, InstanceDef def, InstanceSnapshot s) {
+        return projects(t, s).stream().filter(p -> shown(def, p)).toList();
+    }
+
+    static boolean shown(InstanceDef def, ProjectRow p) {
+        return !p.hidden() && (p.managed() || !def.hideUnmanagedProjects());
+    }
+
     static List<StackService> stacks(TenantDef t, InstanceSnapshot s) {
         return nonNull(s.stacks().data()).stream()
                 .filter(x -> t.coversRepository(x.labels().get(InstanceMonitor.LABEL_REPOSITORY))).toList();
@@ -177,7 +190,7 @@ public class TenantViews {
 
     InstanceSummary summary(TenantDef t, InstanceDef def) {
         InstanceSnapshot s = snapshots.get(def.id());
-        List<ProjectRow> projects = projects(t, s);
+        List<ProjectRow> projects = shownProjects(t, def, s);
         List<ScheduledJob> jobs = jobs(t, s);
         List<Run> runs = runs(t, s);
         Instant dayAgo = Instant.now().minus(Duration.ofDays(1));
@@ -272,7 +285,7 @@ public class TenantViews {
         TenantDef t = a.tenant();
         InstanceDef def = access.instance(instanceId);
         InstanceSnapshot s = snapshots.get(instanceId);
-        return new InstanceView(ref(a), can(a), summary(t, def), narrowed(s.projects(), s.projects().data() == null ? null : projects(t, s)),
+        return new InstanceView(ref(a), can(a), summary(t, def), narrowed(s.projects(), s.projects().data() == null ? null : shownProjects(t, def, s)),
                 narrowed(s.stacks(), s.stacks().data() == null ? null : stacks(t, s)),
                 narrowed(s.jobs(), s.jobs().data() == null ? null : jobs(t, s)),
                 narrowed(s.syncWindows(), windows(t, s)), narrowed(s.runs(), s.runs().data() == null ? null : runs(t, s)),
@@ -287,7 +300,7 @@ public class TenantViews {
         var state = alerts.get(def.id());
         Set<String> known = nonNull(s.projects().data()).stream().map(ProjectRow::name)
                 .collect(Collectors.toSet());
-        Set<String> visible = projects(t, s).stream().map(ProjectRow::name)
+        Set<String> visible = shownProjects(t, def, s).stream().map(ProjectRow::name)
                 .collect(Collectors.toSet());
         List<Alert> host = t.restricted() ? List.of()
                 : state.alerts().stream().filter(x -> x.project() == null || !known.contains(x.project())).toList();
@@ -303,7 +316,8 @@ public class TenantViews {
         InstanceDef def = access.instance(instanceId);
         InstanceSnapshot s = snapshots.get(instanceId);
         String ctx = context == null || context.isBlank() ? def.contexts().getFirst() : context;
-        ProjectRow cached = projects(t, s).stream().filter(p -> p.name().equals(name) && p.context().equals(ctx))
+        ProjectRow cached = shownProjects(t, def, s).stream()
+                .filter(p -> p.name().equals(name) && p.context().equals(ctx))
                 .findFirst().orElse(null);
         ProjectRow row = cached;
         boolean live = false;
@@ -319,7 +333,7 @@ public class TenantViews {
         } catch (DocoCdException e) {
             error = e.status() == 404 ? "doco-cd does not know this project (anymore)" : e.getMessage();
         }
-        if (row == null || !t.coversRepository(row.repository())) {
+        if (row == null || !t.coversRepository(row.repository()) || !shown(def, row)) {
             throw new NotFoundException();
         }
         String repo = row.repository();
@@ -372,7 +386,7 @@ public class TenantViews {
         TenantDef t = a.tenant();
         InstanceDef def = access.instance(instanceId);
         String ctx = context == null || context.isBlank() ? def.contexts().getFirst() : context;
-        ProjectRow row = projects(t, snapshots.get(instanceId)).stream()
+        ProjectRow row = shownProjects(t, def, snapshots.get(instanceId)).stream()
                 .filter(p -> p.name().equals(project) && p.context().equals(ctx)).findFirst()
                 .orElseThrow(NotFoundException::new);
         ProjectMetricsInfo info = metricsInfo(t, def, row);
@@ -407,7 +421,7 @@ public class TenantViews {
         if (def.prometheus().isEmpty()) {
             return new Resources(ctx, Map.of(), null, null);
         }
-        var usage = prometheus.usage(def, visibleProjects(a.tenant(), instanceId, ctx), Instant.now());
+        var usage = prometheus.usage(def, visibleProjects(a.tenant(), def, ctx), Instant.now());
         return new Resources(ctx, usage.projects(), total(usage.projects().values()), usage.error());
     }
 
@@ -423,15 +437,22 @@ public class TenantViews {
         return new PrometheusMetrics.Usage(cpu, memory);
     }
 
-    /** Names of the tenant's projects in the given context of the instance. */
-    private Set<String> visibleProjects(TenantDef t, String instanceId, String ctx) {
-        return projects(t, snapshots.get(instanceId)).stream().filter(p -> p.context().equals(ctx))
+    /** Names of the projects the dashboard shows the tenant in the given context of the instance. */
+    private Set<String> visibleProjects(TenantDef t, InstanceDef def, String ctx) {
+        return shownProjects(t, def, snapshots.get(def.id())).stream().filter(p -> p.context().equals(ctx))
                 .map(ProjectRow::name).collect(Collectors.toSet());
+    }
+
+    /** Names of the projects in the given context of the instance that the dashboard does not show (hidden). */
+    private Set<String> hiddenProjects(InstanceDef def, String ctx) {
+        return nonNull(snapshots.get(def.id()).projects().data()).stream()
+                .filter(p -> p.context().equals(ctx) && !shown(def, p)).map(ProjectRow::name)
+                .collect(Collectors.toSet());
     }
 
     /**
      * CPU and memory per project and the network of the instance's containers over time. A tenant limited to
-     * repositories gets its projects only; others all containers of Compose projects.
+     * repositories gets its projects only; others all containers of Compose projects except the hidden ones.
      */
     public PrometheusMetrics.Charts containerMetrics(Access a, String instanceId, String range) {
         InstanceDef def = access.instance(instanceId);
@@ -439,12 +460,13 @@ public class TenantViews {
             throw new NotFoundException();
         }
         PrometheusMetrics.Range r = metricsRange(range);
-        Set<String> projects = a.tenant().restricted()
-                ? visibleProjects(a.tenant(), instanceId, def.contexts().getFirst()) : null;
+        String ctx = def.contexts().getFirst();
+        Set<String> projects = a.tenant().restricted() ? visibleProjects(a.tenant(), def, ctx) : null;
         if (projects != null && projects.isEmpty()) {
             return prometheus.charts(def, List.of(), r, Instant.now());
         }
-        return prometheus.charts(def, PrometheusMetrics.instanceCharts(def.prometheus().get(), projects,
+        Set<String> hidden = projects == null ? hiddenProjects(def, ctx) : Set.of();
+        return prometheus.charts(def, PrometheusMetrics.instanceCharts(def.prometheus().get(), projects, hidden,
                 r.rateWindow()), r, Instant.now());
     }
 
@@ -466,7 +488,7 @@ public class TenantViews {
             List<String> levels, String text) {
         InstanceDef def = access.instance(instanceId);
         String ctx = context == null || context.isBlank() ? def.contexts().getFirst() : context;
-        boolean visible = projects(a.tenant(), snapshots.get(instanceId)).stream()
+        boolean visible = shownProjects(a.tenant(), def, snapshots.get(instanceId)).stream()
                 .anyMatch(p -> p.name().equals(project) && p.context().equals(ctx));
         if (!visible || !logsAvailable(def, ctx)) {
             throw new NotFoundException();

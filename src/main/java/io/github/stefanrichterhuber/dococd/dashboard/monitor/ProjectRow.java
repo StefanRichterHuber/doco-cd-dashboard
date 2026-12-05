@@ -120,6 +120,15 @@ public record ProjectRow(String context, String name, String status, String conf
         return repository != null;
     }
 
+    /** Compose label that hides a project from the dashboard when one of its containers sets it to true. */
+    public static final String LABEL_HIDDEN = "doco-cd-dashboard.hidden";
+
+    /** Whether a container of the project carries {@link #LABEL_HIDDEN}=true (any case). */
+    public boolean hidden() {
+        return containers != null && containers.stream().map(ContainerRow::labels).filter(l -> l != null)
+                .anyMatch(l -> "true".equalsIgnoreCase(l.getOrDefault(LABEL_HIDDEN, "").strip()));
+    }
+
     /** Running as intended: all services up, or only jobs that did not fail. */
     public boolean healthy() {
         return state == State.RUNNING || state == State.IDLE;

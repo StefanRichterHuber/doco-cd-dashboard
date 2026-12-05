@@ -405,7 +405,8 @@ function truncate(text: string, max: number): string {
 }
 
 /** Rounds a byte value up to a nice number in its unit (KB, MB, GB, ... of 1024). */
-function niceBinary(value: number): number {
+/** Rounds the axis maximum up on powers of 1024 (bytes), to 1, 2 or 5 times a power of ten of that unit. */
+export function niceBinary(value: number): number {
   if (value <= 0) return 1;
   const unit = 1024 ** Math.max(0, Math.floor(Math.log(value) / Math.log(1024)));
   return niceMax(value / unit) * unit;
