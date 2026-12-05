@@ -124,6 +124,10 @@ dashboard:
   #   by-type:
   #     alert:LogCrash: bot-fix
 
+  # ---- MCP endpoint /mcp for AI agents, read-only (docs/mcp.md) ----
+  # mcp:
+  #   enabled: true
+
   # ---- Reactions to alerts: Alertmanager posts to /hooks/alertmanager (docs/reactions.md) ----
   # reactions:
   #   enabled: true

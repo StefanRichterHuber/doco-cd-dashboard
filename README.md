@@ -49,6 +49,7 @@ to the Docker hosts a safe way to restart a project, run a job or trigger a depl
 - **Container and host metrics** (optional): CPU, memory and network per project and service (cAdvisor), summed up
   per instance, the Docker host (node-exporter), and metrics a project declares in its labels, from your Prometheus.
   Charts whose series add up can switch between lines and stacked areas that show their sum. See [Metrics](docs/metrics.md).
+- Ask from an AI agent: a read-only MCP endpoint answers with what the user may see. See [MCP](docs/mcp.md).
 
 ### Act on it
 
@@ -240,6 +241,7 @@ point `DOCO_CD_PROMETHEUS_URL` at it instead (see [Metrics](docs/metrics.md)). N
 | [Alerts](docs/alerts.md) | Showing Prometheus alerts on their projects |
 | [Metrics](docs/metrics.md) | Container and host metrics from Prometheus, and metrics projects declare |
 | [Issues and reactions](docs/reactions.md) | Issues in the project's repository, issue templates, reactions to alerts |
+| [MCP](docs/mcp.md) | The read-only MCP endpoint for AI agents, and when to use the data sources' own MCP servers |
 | [Operations](docs/operations.md) | Image tags, health checks, audit log, security notes |
 | [Architecture](docs/architecture.md) | How the dashboard works inside, and how to extend it |
 | [Development](docs/development.md) | Building, testing and releasing |
