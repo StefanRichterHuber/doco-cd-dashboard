@@ -123,6 +123,12 @@ public record ProjectRow(String context, String name, String status, String conf
     /** Compose label that hides a project from the dashboard when one of its containers sets it to true. */
     public static final String LABEL_HIDDEN = "doco-cd-dashboard.hidden";
 
+    /** The labels of the project's containers (masked ones with their masked value), for tenants' label selectors. */
+    public List<Map<String, String>> containerLabels() {
+        return containers == null ? List.of()
+                : containers.stream().map(ContainerRow::labels).filter(l -> l != null).toList();
+    }
+
     /** Whether a container of the project carries {@link #LABEL_HIDDEN}=true (any case). */
     public boolean hidden() {
         return containers != null && containers.stream().map(ContainerRow::labels).filter(l -> l != null)

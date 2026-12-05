@@ -323,4 +323,78 @@ public class RegistryTest {
         assertTrue(r.instance("a").orElseThrow().hideUnmanagedProjects(), "the default applies");
         assertFalse(r.instance("b").orElseThrow().hideUnmanagedProjects(), "the instance overrides it");
     }
+    @Test
+    void aTenantMayBeLimitedToProjectsByLabel() {
+        Map<String, String> p = valid();
+        p.remove("dashboard.tenants.acme.repositories");
+        p.put("dashboard.tenants.acme.projects.labels.team", "shop-*,docs");
+        p.put("dashboard.tenants.acme.projects.labels.\"com.example.env\"", "prod");
+        var tenant = registry(p).tenant("acme").orElseThrow();
+        assertTrue(tenant.restricted());
+        assertTrue(tenant.labelScoped());
+        assertFalse(tenant.repositoryActions(), "labels only: no deploys of whole repositories");
+        assertTrue(tenant.coversProject("github.com/acme/any",
+                java.util.List.of(Map.of("team", "shop-web", "com.example.env", "prod"))), tenant.projects().toString());
+        assertFalse(tenant.coversProject("github.com/acme/any",
+                java.util.List.of(Map.of("team", "infra", "com.example.env", "prod"))));
+        // with repositories too, both must match
+        p.put("dashboard.tenants.acme.repositories", "app");
+        tenant = registry(p).tenant("acme").orElseThrow();
+        assertTrue(tenant.repositoryActions());
+        assertFalse(tenant.coversProject("github.com/acme/other",
+                java.util.List.of(Map.of("team", "docs", "com.example.env", "prod"))));
+        assertTrue(tenant.coversProject("github.com/acme/app",
+                java.util.List.of(Map.of("team", "docs", "com.example.env", "prod"))));
+    }
+
+    @Test
+    void aTenantWithoutLabelsIsNotLimitedByThem() {
+        var tenant = registry(valid()).tenant("acme").orElseThrow();
+        assertFalse(tenant.labelScoped());
+        assertTrue(tenant.repositoryActions());
+        assertTrue(tenant.coversProject("github.com/acme/app", java.util.List.of()));
+    }
+
+    @Test
+    void labelSelectorsAreValidated() {
+        Map<String, String> p = valid();
+        p.put("dashboard.tenants.acme.projects.labels.\"shop.db_password\"", "x");
+        String m = assertThrows(ConfigurationException.class, () -> registry(p)).getMessage();
+        assertTrue(m.contains("dashboard.tenants.acme.projects.labels.shop.db_password: the label is masked"), m);
+    }
+
+    @Test
+    void labelSelectorsReadFromYamlWithDotsInTheirNames() throws Exception {
+        String yaml = """
+                dashboard:
+                  instances:
+                    a:
+                      url: https://cd.example.com/
+                      api-key: key
+                  tenants:
+                    shop:
+                      instances: [a]
+                      projects:
+                        labels:
+                          team: "shop-*"
+                          env: [prod, staging]
+                          com.example.owner: "*"
+                      roles:
+                        viewer: [shop-devs]
+                """;
+        var config = new SmallRyeConfigBuilder()
+                .withMapping(DashboardConfig.class)
+                .withConverter(Duration.class, 100, new DurationConverter())
+                .withSources(new io.smallrye.config.source.yaml.YamlConfigSource("test.yaml", yaml))
+                .build()
+                .getConfigMapping(DashboardConfig.class);
+        var tenant = new Registry(config).tenant("shop").orElseThrow();
+        assertTrue(tenant.coversProject(null,
+                java.util.List.of(Map.of("team", "shop-web", "env", "staging", "com.example.owner", "me"))),
+                tenant.projects().toString());
+        assertFalse(tenant.coversProject(null,
+                java.util.List.of(Map.of("team", "shop-web", "env", "dev", "com.example.owner", "me"))));
+        assertFalse(tenant.coversProject(null, java.util.List.of(Map.of("team", "shop-web", "env", "prod"))),
+                "the dotted label must be present");
+    }
 }

@@ -62,7 +62,8 @@ to the Docker hosts a safe way to restart a project, run a job or trigger a depl
 ### Share it safely
 
 - Login with OpenID Connect (Keycloak, Authentik, Authelia, Zitadel, Entra ID, Nextcloud ...).
-- **Tenants**: each team sees only its instances, or only the projects deployed from its repositories.
+- **Tenants**: each team sees only its instances, the projects deployed from its repositories, or the projects that
+  carry its labels (with wildcards, e.g. `team: "shop-*"`).
 - **Roles** per tenant: viewer, operator, admin, mapped from your identity provider's groups.
 - doco-cd API keys and Git tokens stay on the server; every action is written to an audit log.
 - Health checks for the dashboard and for every doco-cd instance and Git repository it watches.

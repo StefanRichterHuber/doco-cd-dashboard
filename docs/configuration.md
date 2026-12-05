@@ -147,6 +147,7 @@ All keys are under `dashboard:`.
 | `.name` | id | Display name |
 | `.instances` | required | Instances of the tenant |
 | `.repositories` | – | When set, the tenant only sees runs, projects, stacks, jobs and sync windows of these repositories |
+| `.projects.labels.<label>` | – | When set, the tenant only sees the projects whose containers carry these labels; see [Limiting a tenant to projects](#limiting-a-tenant-to-projects) |
 | `.roles.viewer` / `.operator` / `.admin` | – | Groups per role; at least one is required (not used without login) |
 | `.reactions` | `false` | Whether alerts may start the reactions declared in the tenant's projects |
 | **`issues`** | | Issue templates, see [Issues and reactions](reactions.md#templates) |
@@ -200,6 +201,59 @@ counts and health on the instance card, the CPU and memory sums, the "by project
 page answers 404. Its runs and scheduled jobs still show, since they belong to doco-cd and the repository. Reactions to
 alerts still reach it. A masked label (`masked-labels`) does not hide anything, because the dashboard does not see its value.
 
+## Limiting a tenant to projects
+
+A tenant sees everything on its instances, or with `repositories` what was deployed from those repositories. With
+`projects.labels` it sees only the projects whose containers carry certain labels:
+
+```yaml
+dashboard:
+  tenants:
+    shop:
+      instances: [prod, staging]
+      projects:
+        labels:
+          team: "shop-*"            # * stands for any characters, ? for one
+          env: [prod, staging]      # a list: any of these values
+          com.example.owner: "*"    # the label must be there, with any value
+      roles:
+        operator: [shop-devs]
+```
+
+- **Matching:**
+  - Every label must match, and within a list any value may.
+  - A project belongs to the tenant when one of its containers carries all the labels. A Swarm stack belongs to the
+    tenant when one of its services does.
+  - Patterns match the whole value, case-sensitively. Characters other than `*` and `?` are literal.
+- **Combined with `repositories`:** a project must come from one of those repositories and match the labels.
+- **New projects:** a project that gets matching labels in its compose file shows up without a change to the
+  dashboard's configuration.
+
+What the tenant sees:
+
+- **Its projects:** the projects list, their pages, logs, metrics and alerts. Other projects answer 404, also for
+  actions.
+- **Runs, scheduled jobs and sync windows** of its projects' repositories. A run that names what it deployed only shows
+  when that includes one of its projects; a job only when it belongs to one of them.
+- **Repositories:** those of its projects, read-only. **Deploy now** and compacting Git mirrors act on a whole
+  repository, which may deploy projects the tenant does not see. So these need `repositories`: a tenant limited by
+  labels only cannot use them.
+- **Nothing host-wide:** no host charts, no host alerts and no metrics the projects declare, as for tenants limited to
+  repositories. Those would show other teams' containers.
+
+A "role for some projects" is a tenant with labels plus its roles. For example, a group can be viewer of everything in
+one tenant and operator of its own projects in a second, label-limited tenant. Users switch between their tenants in
+the dashboard.
+
+Keep in mind:
+
+- **Labels come from the compose files.** Whoever can change a project's compose file decides which label-limited
+  tenants see it. To make sure a tenant sees only what you allow, combine the labels with `repositories`.
+- **Masked labels cannot be used.** The dashboard never sees the value of a label that matches `masked-labels`, so the
+  configuration is refused with such a label.
+- **Runs may name other projects.** A run of a repository that deploys several projects can mention the ones the
+  tenant does not see in its message.
+
 ## Roles
 
 A user's role in a tenant is the highest role any of their groups grants. Groups in `admin-groups` are admin
@@ -209,7 +263,7 @@ everywhere. Users who belong to no tenant see a "no access" page. Tenants a user
 | Dashboard role | May |
 | --- | --- |
 | viewer | See everything of the tenant |
-| operator | ... and start, stop, restart, recreate projects; scale, restart, run stack services; run jobs; deploy repositories; open issues |
+| operator | ... and start, stop, restart, recreate projects; scale, restart, run stack services; run jobs; deploy repositories (not in tenants limited by labels only); open issues |
 | admin | ... and remove projects and stacks; compact Git mirrors |
 
 ## doco-cd API keys

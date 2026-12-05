@@ -346,6 +346,11 @@ public interface DashboardConfig {
          */
         Optional<List<String>> repositories();
 
+        /**
+         * Limits the tenant to the projects whose containers carry these labels (with repositories: both must match).
+         */
+        Optional<TenantProjects> projects();
+
         /** Required with auth.mode oidc; ignored without login. */
         Roles roles();
 
@@ -355,6 +360,15 @@ public interface DashboardConfig {
          */
         @WithDefault("false")
         boolean reactions();
+    }
+
+    /** The projects of a tenant. */
+    interface TenantProjects {
+        /**
+         * Label name -> patterns (* any characters, ? one): a project belongs to the tenant when one of its containers
+         * carries every label with a value that matches one of its patterns.
+         */
+        Map<String, List<String>> labels();
     }
 
     /** OIDC groups (or roles) per dashboard role. The highest role of a user wins. */

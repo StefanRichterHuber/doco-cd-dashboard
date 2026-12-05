@@ -140,12 +140,74 @@ public class TenantViews {
 
     // ---- filters: what of an instance belongs to the tenant ----
 
+    /**
+     * What a tenant limited by labels sees of an instance: the names of its projects and stacks, and the repositories
+     * they come from (normalized). Runs, jobs and sync windows belong to repositories, so they are narrowed to these.
+     */
+    record Scope(Set<String> names, Set<String> repositories) {
+
+        boolean coversRepository(String repository) {
+            return repository != null && !repository.isBlank()
+                    && repositories.contains(RepoUrls.normalize(repository));
+        }
+    }
+
+    static Scope scope(TenantDef t, InstanceSnapshot s) {
+        Set<String> names = new LinkedHashSet<>();
+        Set<String> repos = new LinkedHashSet<>();
+        projects(t, s).forEach(p -> {
+            names.add(p.name());
+            if (p.repository() != null) {
+                repos.add(RepoUrls.normalize(p.repository()));
+            }
+        });
+        stacks(t, s).forEach(x -> {
+            names.add(x.stack());
+            String repo = x.labels().get(InstanceMonitor.LABEL_REPOSITORY);
+            if (repo != null) {
+                repos.add(RepoUrls.normalize(repo));
+            }
+        });
+        return new Scope(names, repos);
+    }
+
+    /**
+     * Runs of the tenant's repositories. A tenant limited by labels sees the runs of its projects' repositories, and
+     * of those that name what they deployed only the ones that deployed one of its projects.
+     */
     static List<Run> runs(TenantDef t, InstanceSnapshot s) {
-        return nonNull(s.runs().data()).stream().filter(r -> t.coversRepository(r.repository())).toList();
+        List<Run> runs = nonNull(s.runs().data()).stream().filter(r -> t.coversRepository(r.repository())).toList();
+        if (!t.labelScoped()) {
+            return runs;
+        }
+        Scope scope = scope(t, s);
+        return runs.stream().filter(r -> scope.coversRepository(r.repository())
+                && (r.deployments() == null || r.deployments().isEmpty()
+                        || r.deployments().stream().anyMatch(d -> scope.names().contains(d.stack()))))
+                .toList();
     }
 
     static List<ProjectRow> projects(TenantDef t, InstanceSnapshot s) {
-        return nonNull(s.projects().data()).stream().filter(p -> t.coversRepository(p.repository())).toList();
+        return nonNull(s.projects().data()).stream().filter(p -> covers(t, p)).toList();
+    }
+
+    /** Whether the project belongs to the tenant: its repository, and its containers' labels. */
+    static boolean covers(TenantDef t, ProjectRow p) {
+        return t.coversProject(p.repository(), p.containerLabels());
+    }
+
+    /**
+     * The repositories a tenant sees: its configured ones, or those its instances may deploy; for a tenant limited by
+     * labels only, those of its projects and stacks on its instances.
+     */
+    public List<RepoDef> repositories(TenantDef t) {
+        List<RepoDef> all = registry.repositoriesOf(t);
+        if (t.repositoryActions()) {
+            return all;
+        }
+        Set<String> ofProjects = t.instances().stream()
+                .flatMap(id -> scope(t, snapshots.get(id)).repositories().stream()).collect(Collectors.toSet());
+        return all.stream().filter(r -> ofProjects.contains(r.repoName())).toList();
     }
 
     /**
@@ -162,12 +224,37 @@ public class TenantViews {
     }
 
     static List<StackService> stacks(TenantDef t, InstanceSnapshot s) {
-        return nonNull(s.stacks().data()).stream()
-                .filter(x -> t.coversRepository(x.labels().get(InstanceMonitor.LABEL_REPOSITORY))).toList();
+        return covered(t, nonNull(s.stacks().data()));
     }
 
+    /**
+     * The services of the tenant's repositories; for a tenant limited by labels, only of the stacks that have a
+     * service whose labels match (then all their services of those repositories).
+     */
+    static List<StackService> covered(TenantDef t, List<StackService> services) {
+        List<StackService> ofRepos = services.stream()
+                .filter(x -> t.coversRepository(x.labels().get(InstanceMonitor.LABEL_REPOSITORY))).toList();
+        if (!t.labelScoped()) {
+            return ofRepos;
+        }
+        Set<String> matching = ofRepos.stream().filter(x -> t.projects().matches(x.labels()))
+                .map(StackService::stack).collect(Collectors.toSet());
+        return ofRepos.stream().filter(x -> matching.contains(x.stack())).toList();
+    }
+
+    /**
+     * Scheduled jobs of the tenant's repositories; for a tenant limited by labels, the jobs of its projects (or, for
+     * jobs that do not name their project, of its projects' repositories).
+     */
     public static List<ScheduledJob> jobs(TenantDef t, InstanceSnapshot s) {
-        return nonNull(s.jobs().data()).stream().filter(j -> t.coversRepository(j.repository())).toList();
+        List<ScheduledJob> jobs = nonNull(s.jobs().data()).stream().filter(j -> t.coversRepository(j.repository()))
+                .toList();
+        if (!t.labelScoped()) {
+            return jobs;
+        }
+        Scope scope = scope(t, s);
+        return jobs.stream().filter(j -> j.stack() != null && !j.stack().isBlank() ? scope.names().contains(j.stack())
+                : scope.coversRepository(j.repository())).toList();
     }
 
     static SyncWindowReport windows(TenantDef t, InstanceSnapshot s) {
@@ -175,9 +262,10 @@ public class TenantViews {
         if (report == null || !t.restricted()) {
             return report;
         }
+        Predicate<String> covers = t.labelScoped() ? scope(t, s)::coversRepository : t::coversRepository;
         List<SyncWindowReport.Window> windows = nonNull(report.windows()).stream()
                 .filter(w -> w.repositories() == null || w.repositories().isEmpty()
-                        || w.repositories().stream().anyMatch(t::coversRepository))
+                        || w.repositories().stream().anyMatch(covers))
                 .toList();
         return new SyncWindowReport(report.time(), windows, report.decision());
     }
@@ -333,7 +421,7 @@ public class TenantViews {
         } catch (DocoCdException e) {
             error = e.status() == 404 ? "doco-cd does not know this project (anymore)" : e.getMessage();
         }
-        if (row == null || !t.coversRepository(row.repository()) || !shown(def, row)) {
+        if (row == null || !covers(t, row) || !shown(def, row)) {
             throw new NotFoundException();
         }
         String repo = row.repository();
@@ -361,7 +449,7 @@ public class TenantViews {
                 customMetrics(t, row).stream().map(CustomMetric::id).toList());
     }
 
-    /** The metrics the project declares in its labels; none for tenants limited to repositories. */
+    /** The metrics the project declares in its labels; none for limited tenants (by repositories or labels). */
     private List<CustomMetric> customMetrics(TenantDef t, ProjectRow row) {
         if (t.restricted()) {
             return List.of();
@@ -402,7 +490,7 @@ public class TenantViews {
         return prometheus.charts(def, specs, r, Instant.now());
     }
 
-    /** The Docker host's charts, uptime and filesystems; 404 for tenants limited to repositories. */
+    /** The Docker host's charts, uptime and filesystems; 404 for limited tenants (by repositories or labels). */
     public HostMetrics hostMetrics(Access a, String instanceId, String range) {
         InstanceDef def = access.instance(instanceId);
         if (def.prometheus().isEmpty() || a.tenant().restricted()) {
@@ -610,10 +698,7 @@ public class TenantViews {
         String error = null;
         try {
             var raw = DocoCdClients.call(def.name(), () -> clients.read(instanceId).stack(name, ctx).content());
-            services = nonNull(raw).stream()
-                    .filter(x -> t.coversRepository(StackService.from(name, x).labels().get(InstanceMonitor.LABEL_REPOSITORY)))
-                    .map(x -> monitor.service(def, name, x, ctx))
-                    .toList();
+            services = covered(t, nonNull(raw).stream().map(x -> monitor.service(def, name, x, ctx)).toList());
             live = true;
         } catch (DocoCdException e) {
             error = e.getMessage();
@@ -626,8 +711,10 @@ public class TenantViews {
 
     public Repos repos(Access a) {
         TenantDef t = a.tenant();
-        List<RepoView> views = registry.repositoriesOf(t).stream().map(r -> repoView(t, r)).toList();
-        return new Repos(ref(a), can(a), views);
+        List<RepoView> views = repositories(t).stream().map(r -> repoView(t, r)).toList();
+        // a tenant limited by labels only may look at its projects' repositories, not deploy them
+        Can can = t.repositoryActions() ? can(a) : new Can(false, false);
+        return new Repos(ref(a), can, views);
     }
 
     RepoView repoView(TenantDef t, RepoDef repo) {
@@ -678,7 +765,7 @@ public class TenantViews {
                                 state.error(), state.checkedAt() == null ? null : state.checkedAt().toString());
                     }).orElse(null));
         }).toList();
-        List<RepoView> repos = registry.repositoriesOf(t).stream().map(r -> repoView(t, r)).toList();
+        List<RepoView> repos = repositories(t).stream().map(r -> repoView(t, r)).toList();
         return new Connections(ref(a), can(a), instances, repos);
     }
 
@@ -690,7 +777,8 @@ public class TenantViews {
             case "6h" -> Duration.ofHours(6);
             default -> Duration.ofHours(24);
         };
-        Predicate<String> filter = t::coversRepository;
+        Predicate<String> filter = t.labelScoped() ? scope(t, snapshots.get(instanceId))::coversRepository
+                : t::coversRepository;
         return new Metrics(ref(a), new InstanceRef(def.id(), def.name()), range == null ? "24h" : range,
                 metrics.view(instanceId, d, 48, filter, Instant.now()));
     }
@@ -698,7 +786,7 @@ public class TenantViews {
     /** Instance ids and repository ids a tenant's live events are about. */
     public boolean concerns(TenantDef t, String type, String id) {
         return switch (type) {
-            case "repository" -> registry.repositoriesOf(t).stream().anyMatch(r -> r.id().equals(id));
+            case "repository" -> repositories(t).stream().anyMatch(r -> r.id().equals(id));
             default -> t.instances().contains(id);
         };
     }
