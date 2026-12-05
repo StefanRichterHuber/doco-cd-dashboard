@@ -29,8 +29,9 @@ to the Docker hosts a safe way to restart a project, run a job or trigger a depl
 
 - **Overview**: every instance's health and doco-cd version, key figures (projects running, runs and success rate
   over 24 hours, failing jobs), recent runs and an activity heatmap.
-- **Projects**: each Compose project with its containers, state, health, images and labels. Secret-looking label
-  values are masked.
+- **Projects**: each Compose project with its containers, state, health, images and labels, sortable and filterable
+  (deployed by doco-cd or not, healthy or not, services or jobs, and by the containers' labels). Secret-looking label
+  values are masked. Projects doco-cd did not deploy, or that carry a label, can be hidden. See [Hiding projects](docs/configuration.md#hiding-projects).
 - **Links and details from labels**: published ports, Traefik routes and the source repository become clickable
   links. Job schedules, Traefik access rules and Watchtower settings are shown in plain words. See
   [Annotations](docs/annotations.md).
@@ -47,7 +48,7 @@ to the Docker hosts a safe way to restart a project, run a job or trigger a depl
   [Alerts](docs/alerts.md).
 - **Container and host metrics** (optional): CPU, memory and network per project and service (cAdvisor), summed up
   per instance, the Docker host (node-exporter), and metrics a project declares in its labels, from your Prometheus.
-  See [Metrics](docs/metrics.md).
+  Charts whose series add up can switch between lines and stacked areas that show their sum. See [Metrics](docs/metrics.md).
 
 ### Act on it
 

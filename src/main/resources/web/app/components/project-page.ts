@@ -1,7 +1,11 @@
 // One Compose project: source, containers with state, labels and networks, actions and recent runs.
 import { css, html, nothing } from 'lit';
 import { LiveElement } from './live-element';
-import { containerBadge, projectBadge, shared } from './shared';
+import { containerBadge, containerHealthy, projectBadge, shared } from './shared';
+import {
+  applyShow, compareBy, labelChoices, labelSelect, labelTest, nextSort, offeredLabels, showSelect, sortHeader, store,
+  stored, type ShowOption, type Sort,
+} from './list-controls';
 import { enc, query, type Annotation, type Container, type ProjectView } from '../api';
 import type { LiveEvent } from '../live';
 import { dateTime, sha } from '../format';
@@ -10,11 +14,54 @@ import { alertsBadge } from './alerts-list';
 import { openIssueDialog } from './issue-dialog';
 
 export class ProjectPage extends LiveElement<ProjectView> {
-  static properties = { instance: {}, project: {}, context: {} };
+  static properties = { instance: {}, project: {}, context: {}, sort: { state: true }, show: { state: true },
+    labels: { state: true } };
 
   declare instance: string;
   declare project: string;
   declare context: string;
+  declare sort: Sort;
+  /** Values of the chosen CONTAINER_SHOW options. */
+  declare show: string[];
+  /** The chosen Labels options (list-controls labelSelect). */
+  declare labels: string[];
+
+  constructor() {
+    super();
+    this.sort = stored<Sort>('containers.sort', { key: 'service', desc: false });
+    this.show = stored<string[]>('containers.show', []);
+    this.labels = stored<string[]>('containers.labels', []);
+  }
+
+  private setSort(key: string) {
+    this.sort = nextSort(this.sort, key);
+    store('containers.sort', this.sort);
+  }
+
+  private setShow(values: string[]) {
+    this.show = values;
+    store('containers.show', values);
+  }
+
+  private setLabels(values: string[]) {
+    this.labels = values;
+    store('containers.labels', values);
+  }
+
+  /** The containers that pass the Show and Labels options, in the chosen order. */
+  private containers(all: Container[]): Container[] {
+    const labelled = labelTest(offeredLabels(labelChoices(all.map((c) => [c.labels])), this.labels));
+    const name = (c: Container) => c.service ?? c.name;
+    const tie = (a: Container, b: Container) => name(a).localeCompare(name(b)) || a.name.localeCompare(b.name);
+    const value: Record<string, (c: Container) => string | number | null | undefined> = {
+      service: name,
+      // failing first, then what runs as intended; within each by the state text
+      state: (c) => `${containerHealthy(c) ? 1 : 0}${containerBadge(c).label}`,
+      image: (c) => c.image,
+    };
+    return applyShow(all, CONTAINER_SHOW, this.show).filter((c) => labelled(c.labels))
+      .sort(compareBy(value[this.sort.key] ?? value.service, this.sort.desc, tie));
+  }
 
   static styles = [
     shared,
@@ -138,10 +185,46 @@ export class ProjectPage extends LiveElement<ProjectView> {
         <h2>Containers</h2>
         ${p.containers.length === 0
           ? html`<div class="empty">No containers.</div>`
-          : html`<div class="scroll"><table>
-              <thead><tr><th>Service</th><th>State</th><th>Image</th><th>Status</th><th>Networks</th></tr></thead>
+          : this.renderContainers(p.containers)}
+      </wa-card>
+      ${d.logs
+        ? html`<wa-card>
+            <h2>Logs</h2>
+            <dcd-logs-panel tenant=${this.tenant} instance=${this.instance} project=${p.name} context=${p.context}
+              ?can-report=${d.issues && d.can.operate}
+              .services=${[...new Set(p.containers.map((c) => c.service).filter((s): s is string => !!s))]}></dcd-logs-panel>
+          </wa-card>`
+        : nothing}
+      ${d.issues
+        ? html`<wa-card>
+            <h2>Issues</h2>
+            <dcd-issues tenant=${this.tenant} instance=${this.instance} project=${p.name} context=${p.context}
+              ?can-create=${d.can.operate && d.logs}></dcd-issues>
+          </wa-card>`
+        : nothing}
+      <wa-card>
+        <h2>Runs of ${p.repository ?? 'this project'}</h2>
+        <dcd-run-table .rows=${d.runs} tenant=${this.tenant} .showInstance=${false}></dcd-run-table>
+      </wa-card>
+      ${p.revision ? html`<div class="muted small">Deployed revision ${sha(p.revision)}.</div>` : nothing}
+    </div>`;
+  }
+
+  private renderContainers(all: Container[]) {
+    const rows = this.containers(all);
+    const th = (label: string, key: string) => sortHeader(label, key, this.sort, (k) => this.setSort(k));
+    return html`<div class="toolbar">
+        ${showSelect(CONTAINER_SHOW, this.show, (v) => this.setShow(v))}
+        ${labelSelect(labelChoices(all.map((c) => [c.labels])), this.labels, (v) => this.setLabels(v))}
+        <span class="muted small">${rows.length === all.length ? all.length : `${rows.length} of ${all.length}`}
+          ${all.length === 1 ? 'container' : 'containers'}</span>
+      </div>
+      ${rows.length === 0
+        ? html`<div class="empty">No container matches the filter.</div>`
+        : html`<div class="scroll"><table>
+              <thead><tr>${th('Service', 'service')}${th('State', 'state')}${th('Image', 'image')}<th>Status</th><th>Networks</th></tr></thead>
               <tbody>
-                ${p.containers.map(
+                ${rows.map(
                   (c) => html`<tr class=${c.annotations?.length ? 'has-annotations' : ''}>
                     <td><strong>${c.service ?? c.name}</strong>${c.job ? html` <span class="muted small">scheduled job</span>` : nothing}<div class="muted small">${c.name}</div></td>
                     <td><dcd-status variant=${containerBadge(c).variant} label=${containerBadge(c).label}></dcd-status>
@@ -170,30 +253,15 @@ export class ProjectPage extends LiveElement<ProjectView> {
                     : nothing}`,
                 )}
               </tbody>
-            </table></div>`}
-      </wa-card>
-      ${d.logs
-        ? html`<wa-card>
-            <h2>Logs</h2>
-            <dcd-logs-panel tenant=${this.tenant} instance=${this.instance} project=${p.name} context=${p.context}
-              ?can-report=${d.issues && d.can.operate}
-              .services=${[...new Set(p.containers.map((c) => c.service).filter((s): s is string => !!s))]}></dcd-logs-panel>
-          </wa-card>`
-        : nothing}
-      ${d.issues
-        ? html`<wa-card>
-            <h2>Issues</h2>
-            <dcd-issues tenant=${this.tenant} instance=${this.instance} project=${p.name} context=${p.context}
-              ?can-create=${d.can.operate && d.logs}></dcd-issues>
-          </wa-card>`
-        : nothing}
-      <wa-card>
-        <h2>Runs of ${p.repository ?? 'this project'}</h2>
-        <dcd-run-table .rows=${d.runs} tenant=${this.tenant} .showInstance=${false}></dcd-run-table>
-      </wa-card>
-      ${p.revision ? html`<div class="muted small">Deployed revision ${sha(p.revision)}.</div>` : nothing}
-    </div>`;
+            </table></div>`}`;
   }
 }
+
+const CONTAINER_SHOW: ShowOption<Container>[] = [
+  { value: 'healthy', label: 'Healthy', group: 'health', test: containerHealthy },
+  { value: 'unhealthy', label: 'Unhealthy', group: 'health', test: (c) => !containerHealthy(c) },
+  { value: 'services', label: 'Services', group: 'kind', test: (c) => !c.job },
+  { value: 'jobs', label: 'Scheduled jobs', group: 'kind', test: (c) => c.job },
+];
 
 customElements.define('dcd-project-page', ProjectPage);

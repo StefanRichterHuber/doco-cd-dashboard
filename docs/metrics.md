@@ -31,6 +31,15 @@ dashboard:
 For the single instance from the environment: `DOCO_CD_PROMETHEUS_URL`, `DOCO_CD_PROMETHEUS_LABELS=host=prod-docker-1`
 and, if needed, `DOCO_CD_PROMETHEUS_CONTAINER_LABELS=project=...,service=...`.
 
+## Stacked charts
+
+Charts whose series add up have a **Lines | Stacked** switch. Stacked draws the series as areas on top of each other,
+so the top edge is the sum of all series. The tooltip and the values table add the total. This applies to CPU and
+memory per service or per project, to network received and sent, and to the metrics a project declares with
+`.stack: true`. CPU, memory and the declared metrics start stacked, the network starts as lines. Host CPU, host memory
+(used against total) and load have no switch, because a sum of those would mean nothing. The browser remembers the
+choice per chart. When a chart has more than 20 series and left some out, the total covers only the series shown.
+
 ## Setting up the exporters
 
 Run cAdvisor and node-exporter on each Docker host, and let Prometheus scrape them with the labels of
@@ -126,7 +135,7 @@ services:
 | `<id>.title` | Chart title (default: the id) |
 | `<id>.unit` | `count`, `bytes`, `bytes/s`, `seconds`, `percent` (0–100), `ratio` (0–1) or `cores` (1 = one core, shown as %); without it, plain numbers |
 | `<id>.legend` | Name of each series, with `{{label}}` for its label values; default: its labels as `name=value` |
-| `<id>.stack` | `true`: the series are parts of a whole (requests by status, log lines by level), drawn as stacked areas whose top edge is the total; the tooltip and the values table add the total. Default `false`: one line per series |
+| `<id>.stack` | `true`: the series are parts of a whole (requests by status, log lines by level), so the chart starts as [stacked areas](#stacked-charts) whose top edge is the total. Default `false`: one line per series |
 
 - `<id>`: lower-case letters, digits and dashes. Each project shows up to 12 metrics, in the order of their ids.
 - `$__rate_interval` becomes the window that suits the range: two steps, at least two minutes.
@@ -141,6 +150,7 @@ services:
 ## Who sees what
 
 - Container metrics are narrowed to the project on the server: every tenant that sees the project sees them.
+- [Hidden projects](configuration.md#hiding-projects) are left out of the instance's charts and sums.
 - The **Containers** tab of an instance charts all containers of Compose projects on the host, also projects doco-cd
   does not deploy. For a tenant limited to repositories it charts only that tenant's projects, and the sums on the
   card and in the projects table cover only those.

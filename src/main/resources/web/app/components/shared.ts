@@ -91,6 +91,23 @@ export const shared = css`
     text-align: right;
     white-space: nowrap;
   }
+  /* sortable column header (list-controls.ts) */
+  th button.sort {
+    all: unset;
+    cursor: pointer;
+    border-radius: var(--wa-border-radius-s);
+  }
+  th button.sort:hover,
+  th button.sort.active {
+    color: var(--wa-color-text-normal);
+  }
+  th button.sort:focus-visible {
+    outline: var(--wa-focus-ring);
+  }
+  th button.sort .arrow {
+    font-size: 0.7em;
+    margin-left: 4px;
+  }
   td.nowrap {
     white-space: nowrap;
   }
@@ -110,6 +127,21 @@ export const shared = css`
     align-items: end;
     flex-wrap: wrap;
     margin-bottom: var(--wa-space-m);
+  }
+  /* Labels select (list-controls.ts): label names are long */
+  wa-select.labels-select {
+    width: 24rem;
+    max-width: 100%;
+    --tag-max-size: 26ch;
+  }
+  wa-select.labels-select wa-option::part(label) {
+    overflow-wrap: anywhere;
+  }
+  wa-select.labels-select .label-value {
+    opacity: 0.7; /* quieter than the name, readable on the highlighted option too */
+  }
+  wa-select.labels-select wa-option.label-value-option {
+    padding-inline-start: var(--wa-space-l);
   }
 `;
 
@@ -199,4 +231,22 @@ export function containerBadge(c: Container): { variant: string; label: string }
     variant: containerVariant(c.state, c.health),
     label: [c.state, c.health].filter(Boolean).join(', ') || 'unknown',
   };
+}
+
+/**
+ * Whether a container runs as intended: a scheduled job unless its last run failed (as ProjectRow.jobFailed on the
+ * server), a service when it runs and is not unhealthy.
+ */
+export function containerHealthy(c: Container): boolean {
+  if (c.job) {
+    const failed = (c.state === 'exited' && c.exitCode != null && c.exitCode !== 0)
+      || c.state === 'dead' || c.state === 'restarting';
+    return !failed;
+  }
+  return c.state === 'running' && c.health !== 'unhealthy';
+}
+
+/** A project runs as intended: all services up, or only jobs that did not fail (ProjectRow.healthy). */
+export function projectHealthy(p: Project): boolean {
+  return p.state === 'RUNNING' || p.state === 'IDLE';
 }

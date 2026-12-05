@@ -43,7 +43,17 @@ public class Registry {
     public record InstanceDef(String id, String name, URI url, String apiKey, Optional<URI> metricsUrl,
             Optional<LogsDef> logs, List<String> contexts, SwarmMode swarm, Duration timeout, Duration actionTimeout, boolean tlsInsecure,
             Optional<Path> trustStore, Optional<String> trustStorePassword, Optional<String> publishedHost,
-            Optional<PrometheusDef> prometheus) {
+            Optional<PrometheusDef> prometheus, boolean hideUnmanagedProjects) {
+
+        /** An instance that shows the projects doco-cd did not deploy. */
+        public InstanceDef(String id, String name, URI url, String apiKey, Optional<URI> metricsUrl,
+                Optional<LogsDef> logs, List<String> contexts, SwarmMode swarm, Duration timeout,
+                Duration actionTimeout, boolean tlsInsecure, Optional<Path> trustStore,
+                Optional<String> trustStorePassword, Optional<String> publishedHost,
+                Optional<PrometheusDef> prometheus) {
+            this(id, name, url, apiKey, metricsUrl, logs, contexts, swarm, timeout, actionTimeout, tlsInsecure,
+                    trustStore, trustStorePassword, publishedHost, prometheus, false);
+        }
 
         /** An instance without a Prometheus connection. */
         public InstanceDef(String id, String name, URI url, String apiKey, Optional<URI> metricsUrl,
@@ -189,7 +199,7 @@ public class Registry {
             result.put(id, instance(id, i.name().orElse(id), where, i.url(), i.apiKey(), i.apiKeyFile(),
                     i.metricsUrl(), logs, prometheus, i.publishedHost(), i.contexts(), i.swarm(), i.timeout(),
                     i.actionTimeout(), i.tls().insecure(), i.tls().trustStore(), i.tls().trustStorePassword(),
-                    problems));
+                    i.hideUnmanagedProjects().orElse(config.hideUnmanagedProjects()), problems));
         });
         DashboardConfig.DocoCd env = config.docoCd();
         if (env.url().isPresent()) {
@@ -213,7 +223,7 @@ public class Registry {
                 result.put(ENV_INSTANCE, instance(ENV_INSTANCE, ENV_INSTANCE, where, env.url().get(), env.apiKey(),
                         Optional.empty(), env.metricsUrl(), logs, prometheus, env.publishedHost(), List.of("default"),
                         SwarmMode.AUTO, Duration.ofSeconds(10), Duration.ofSeconds(120), false, Optional.empty(),
-                        Optional.empty(), problems));
+                        Optional.empty(), config.hideUnmanagedProjects(), problems));
             }
         } else if (env.apiKey().isPresent()) {
             problems.add("DOCO_CD_API_KEY is set, but DOCO_CD_URL is not");
@@ -253,7 +263,7 @@ public class Registry {
             Optional<String> apiKey, Optional<Path> apiKeyFile, Optional<String> metricsUrl, Optional<LogsSpec> logsSpec,
             Optional<PrometheusSpec> prometheusSpec, Optional<String> publishedHostValue, List<String> contexts, SwarmMode swarm, Duration timeout,
             Duration actionTimeout, boolean insecure, Optional<Path> trustStore, Optional<String> trustStorePassword,
-            List<String> problems) {
+            boolean hideUnmanagedProjects, List<String> problems) {
         URI url = httpUrl(urlValue, where + ".url", problems);
         Optional<URI> metrics = metricsUrl.map(m -> httpUrl(m, where + ".metrics-url", problems));
         Optional<LogsDef> logs = logsSpec.map(l -> {
@@ -290,7 +300,8 @@ public class Registry {
         publishedHost.filter(h -> !HOST.matcher(h).matches()).ifPresent(h -> problems
                 .add(where + ".published-host must be a host name or IP address (no scheme, port or path): " + h));
         return new InstanceDef(id, name, url, key, metrics, logs, List.copyOf(contexts), swarm, timeout, actionTimeout,
-                insecure, trustStore, trustStorePassword, publishedHost.or(() -> defaultPublishedHost(url)), prometheus);
+                insecure, trustStore, trustStorePassword, publishedHost.or(() -> defaultPublishedHost(url)), prometheus,
+                hideUnmanagedProjects);
     }
 
     private Map<String, RepoDef> loadRepositories(DashboardConfig config, List<String> problems) {

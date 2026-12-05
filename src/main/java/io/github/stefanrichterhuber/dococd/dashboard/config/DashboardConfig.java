@@ -32,6 +32,13 @@ public interface DashboardConfig {
     @WithDefault("(?i).*(password|passwd|secret|token|api[_-]?key|credential|private[_-]?key).*")
     String maskedLabels();
 
+    /**
+     * Whether Compose projects that doco-cd did not deploy (no cd.doco.* labels) are left out of the dashboard, for
+     * every instance that does not set its own instances.&lt;id&gt;.hide-unmanaged-projects.
+     */
+    @WithDefault("false")
+    boolean hideUnmanagedProjects();
+
     Map<String, Instance> instances();
 
     /**
@@ -179,6 +186,9 @@ public interface DashboardConfig {
 
         /** A Prometheus-compatible API with this host's alerts (and later its container metrics). Optional. */
         Optional<Prometheus> prometheus();
+
+        /** Leave out the projects doco-cd did not deploy; dashboard.hide-unmanaged-projects when missing. */
+        Optional<Boolean> hideUnmanagedProjects();
 
         /** Docker contexts to query on this instance. */
         @WithDefault("default")

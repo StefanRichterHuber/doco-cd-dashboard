@@ -99,4 +99,18 @@ class CustomMetricsTest {
         assertEquals("more", metrics.getLast().id());
         assertTrue(metrics.getLast().error().contains("3 more were left out"), metrics.getLast().error());
     }
+
+    @Test
+    void stackIsTrueOrFalse() {
+        var metrics = parse(new ServiceLabels("app", Map.of(
+                "doco-cd-dashboard.metric.a.query", "up",
+                "doco-cd-dashboard.metric.a.stack", "True",
+                "doco-cd-dashboard.metric.b", "up",
+                "doco-cd-dashboard.metric.c.query", "up",
+                "doco-cd-dashboard.metric.c.stack", "yes")));
+        assertTrue(metrics.get(0).stack());
+        assertTrue(!metrics.get(1).stack(), "not stacked without the label");
+        assertNull(metrics.get(2).query());
+        assertTrue(metrics.get(2).error().contains("stack is true or false"), metrics.get(2).error());
+    }
 }

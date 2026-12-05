@@ -49,7 +49,7 @@ class PrometheusMetricsTest {
     @Test
     void theInstanceChartsAllComposeProjectsOrOnlyTheGivenOnes() {
         var p = new PrometheusDef(URI.create("http://prometheus:9090"), Map.of("host", "pi"));
-        var all = PrometheusMetrics.instanceCharts(p, null, Duration.ofMinutes(2));
+        var all = PrometheusMetrics.instanceCharts(p, null, null, Duration.ofMinutes(2));
         assertEquals(List.of("cpu", "memory", "network"), all.stream().map(PrometheusMetrics.ChartSpec::id).toList());
         assertEquals("sum by (container_label_com_docker_compose_project) (rate(container_cpu_usage_seconds_total"
                 + "{host=\"pi\",container_label_com_docker_compose_project!=\"\"}[120s]))",
@@ -58,7 +58,7 @@ class PrometheusMetricsTest {
         assertTrue(all.get(2).parts().get(1).query().contains("interface!~"), all.get(2).parts().get(1).query());
         assertEquals(List.of(true, true, false), all.stream().map(PrometheusMetrics.ChartSpec::stacked).toList());
         // a regular expression of exactly these projects; its characters are matched literally
-        var some = PrometheusMetrics.instanceCharts(p, java.util.Set.of("web", "a.b+c"), Duration.ofMinutes(2));
+        var some = PrometheusMetrics.instanceCharts(p, java.util.Set.of("web", "a.b+c"), null, Duration.ofMinutes(2));
         assertEquals("sum by (container_label_com_docker_compose_project) (container_memory_working_set_bytes"
                 + "{host=\"pi\",container_label_com_docker_compose_project=~\"a\\\\.b\\\\+c|web\"})",
                 some.get(1).parts().getFirst().query());
@@ -165,5 +165,40 @@ class PrometheusMetricsTest {
                 "{\"status\":\"success\",\"data\":{\"resultType\":\"scalar\",\"result\":[1,\"42\"]}}"));
         assertEquals(1, m.series().size());
         assertEquals(42.0, m.series().getFirst().values()[0]);
+    }
+
+    @Test
+    void theInstanceChartsLeaveOutHiddenProjects() {
+        var p = new PrometheusDef(URI.create("http://prometheus:9090"), Map.of("host", "pi"));
+        var charts = PrometheusMetrics.instanceCharts(p, null, java.util.Set.of("secret", "a.b"),
+                Duration.ofMinutes(2));
+        assertEquals("sum by (container_label_com_docker_compose_project) (container_memory_working_set_bytes"
+                + "{host=\"pi\",container_label_com_docker_compose_project!=\"\","
+                + "container_label_com_docker_compose_project!~\"a\\\\.b|secret\"})",
+                charts.get(1).parts().getFirst().query());
+        // a tenant's own projects need no exclusion
+        var some = PrometheusMetrics.instanceCharts(p, java.util.Set.of("web"), java.util.Set.of("secret"),
+                Duration.ofMinutes(2));
+        assertTrue(!some.get(1).parts().getFirst().query().contains("secret"));
+    }
+
+    @Test
+    void onlyChartsWhoseSeriesAddUpAreStackable() {
+        var p = new PrometheusDef(URI.create("http://prometheus:9090"), Map.of("host", "pi"));
+        PrometheusMetrics.containerCharts(p, "shop", Duration.ofMinutes(2))
+                .forEach(c -> assertTrue(c.stackable(), c.id()));
+        PrometheusMetrics.instanceCharts(p, null, null, Duration.ofMinutes(2))
+                .forEach(c -> assertTrue(c.stackable(), c.id()));
+        // host: CPU in %, memory used vs total and the load averages do not add up; the network does
+        Map<String, Boolean> host = new java.util.LinkedHashMap<>();
+        PrometheusMetrics.hostCharts(p, Duration.ofMinutes(2)).forEach(c -> host.put(c.id(), c.stackable()));
+        assertEquals(Map.of("cpu", false, "memory", false, "load", false, "network", true), host);
+        var declared = PrometheusMetrics.customChart(new CustomMetric("rps", "app", "Requests", null, "up", null,
+                true, null), Duration.ofMinutes(10));
+        assertTrue(declared.stackable());
+        assertTrue(declared.stacked());
+        // the network may be stacked but starts as lines; CPU and memory start stacked
+        assertEquals(List.of(true, true, false), PrometheusMetrics.containerCharts(p, "shop", Duration.ofMinutes(2))
+                .stream().map(PrometheusMetrics.ChartSpec::stacked).toList());
     }
 }
