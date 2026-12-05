@@ -171,7 +171,7 @@ public class Reactions {
             }
             Optional<TenantDef> tenant = registry.tenants().stream()
                     .filter(t -> t.reactions() && t.instances().contains(def.id())
-                            && t.coversRepository(row.get().repository()))
+                            && t.coversProject(row.get().repository(), row.get().containerLabels()))
                     .min(Comparator.comparing(TenantDef::id));
             if (tenant.isEmpty()) {
                 results.add(new Result(name, def.id(), project, service, null, "skipped",

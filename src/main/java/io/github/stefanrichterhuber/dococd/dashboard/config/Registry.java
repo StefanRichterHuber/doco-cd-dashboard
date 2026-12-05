@@ -119,19 +119,46 @@ public class Registry {
         }
     }
 
-    /** reactions: whether alerts may start reactions in this tenant's projects (with dashboard.reactions.enabled). */
+    /**
+     * reactions: whether alerts may start reactions in this tenant's projects (with dashboard.reactions.enabled).
+     * projects: the projects the tenant is limited to by their labels (none: all of its repositories).
+     */
     public record TenantDef(String id, String name, List<String> instances, List<String> repositories,
             Set<String> repoNames, Set<String> viewerGroups, Set<String> operatorGroups, Set<String> adminGroups,
-            boolean reactions) {
+            boolean reactions, ProjectSelector projects) {
 
-        /** Whether the tenant only sees what belongs to its repositories. */
+        /**
+         * Whether the tenant only sees part of its instances: the projects of its repositories, or those whose labels
+         * match its selector. Such tenants get no host-wide views (host charts, host alerts, declared PromQL).
+         */
         public boolean restricted() {
-            return !repoNames.isEmpty();
+            return !repoNames.isEmpty() || labelScoped();
+        }
+
+        /** Whether the tenant is limited to projects by their labels (tenants.&lt;id&gt;.projects.labels). */
+        public boolean labelScoped() {
+            return !projects.isEmpty();
+        }
+
+        /**
+         * Whether a project (its repository and its containers' labels) belongs to the tenant: it must come from one
+         * of the tenant's repositories, when it has some, and one of its containers must match the label selector.
+         */
+        public boolean coversProject(String repository, Collection<Map<String, String>> containerLabels) {
+            return coversRepository(repository) && projects.matchesAny(containerLabels);
+        }
+
+        /**
+         * Whether the tenant may act on whole repositories (deploy, compact their mirrors): not when it is limited by
+         * labels only, since a repository may deploy projects the tenant does not see.
+         */
+        public boolean repositoryActions() {
+            return !labelScoped() || !repoNames.isEmpty();
         }
 
         /** Whether something deployed from the given repository (doco-cd name or URL) belongs to this tenant. */
         public boolean coversRepository(String repository) {
-            if (!restricted()) {
+            if (repoNames.isEmpty()) {
                 return true;
             }
             return repository != null && !repository.isBlank() && repoNames.contains(RepoUrls.normalize(repository));
@@ -164,10 +191,6 @@ public class Registry {
                 ? Optional.of(Role.valueOf(config.auth().anonymousRole().orElse(DashboardConfig.AnonymousRole.VIEWER)
                         .name()))
                 : Optional.empty();
-        this.instances = loadInstances(config, problems);
-        this.repositories = loadRepositories(config, problems);
-        this.tenants = loadTenants(config, noLogin, problems);
-        this.adminGroups = Set.copyOf(config.adminGroups().orElse(List.of()));
         Pattern masked = null;
         try {
             masked = Pattern.compile(config.maskedLabels());
@@ -175,6 +198,10 @@ public class Registry {
             problems.add("dashboard.masked-labels is not a valid regular expression: " + e.getDescription());
         }
         this.maskedLabels = masked;
+        this.instances = loadInstances(config, problems);
+        this.repositories = loadRepositories(config, problems);
+        this.tenants = loadTenants(config, noLogin, problems);
+        this.adminGroups = Set.copyOf(config.adminGroups().orElse(List.of()));
         if (instances.isEmpty() || tenants.isEmpty()) {
             problems.add("no " + (instances.isEmpty() ? "doco-cd instance (dashboard.instances)" : "tenant (dashboard.tenants)")
                     + " is configured; is the configuration file mounted? It is read from "
@@ -367,7 +394,8 @@ public class Registry {
         if (noLogin && config.tenants().isEmpty() && !instances.isEmpty()) {
             // without login and without tenants: one tenant that sees everything
             result.put(DEFAULT_TENANT, new TenantDef(DEFAULT_TENANT, "Dashboard", List.copyOf(instances.keySet()),
-                    List.copyOf(repositories.keySet()), Set.of(), Set.of(), Set.of(), Set.of(), true));
+                    List.copyOf(repositories.keySet()), Set.of(), Set.of(), Set.of(), Set.of(), true,
+                    ProjectSelector.NONE));
             return result;
         }
         new TreeMap<>(config.tenants()).forEach((id, t) -> {
@@ -397,8 +425,12 @@ public class Registry {
             if (!noLogin && viewers.isEmpty() && operators.isEmpty() && admins.isEmpty()) {
                 problems.add(where + ".roles: no group is granted any role");
             }
+            ProjectSelector projects = ProjectSelector.of(
+                    t.projects().map(DashboardConfig.TenantProjects::labels).orElse(Map.of()),
+                    name -> maskedLabels != null && maskedLabels.matcher(name).matches(), where + ".projects.labels",
+                    problems);
             result.put(id, new TenantDef(id, t.name().orElse(id), List.copyOf(t.instances()), List.copyOf(repos),
-                    Set.copyOf(repoNames), viewers, operators, admins, t.reactions()));
+                    Set.copyOf(repoNames), viewers, operators, admins, t.reactions(), projects));
         });
         return result;
     }

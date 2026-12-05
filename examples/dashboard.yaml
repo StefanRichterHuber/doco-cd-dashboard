@@ -104,6 +104,18 @@ dashboard:
         operator: [shop-devs]
       # Alerts may start the reactions declared in this tenant's projects (needs reactions.enabled below)
       reactions: true
+    # Only the projects whose containers carry these labels (* any characters, ? one; a list: any of the values).
+    # Without repositories, the tenant cannot deploy or compact whole repositories (docs/configuration.md,
+    # "Limiting a tenant to projects").
+    # search:
+    #   name: Search team
+    #   instances: [prod, staging]
+    #   projects:
+    #     labels:
+    #       team: "search-*"
+    #       env: [prod, staging]
+    #   roles:
+    #     operator: [search-devs]
 
   # ---- Issue templates (docs/reactions.md); "default" is built in ----
   # issues:

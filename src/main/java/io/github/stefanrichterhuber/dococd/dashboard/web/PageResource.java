@@ -164,7 +164,7 @@ public class PageResource {
         List<Views.InstanceRef> instances = a.tenant().instances().stream()
                 .map(id -> new Views.InstanceRef(id, access.instance(id).name())).toList();
         return Templates.page(new Page(title, me, TenantViews.ref(a), instances, active, crumbs, component, all,
-                scriptJson(initial), a.can(Role.ADMIN), !registry.repositoriesOf(a.tenant()).isEmpty()));
+                scriptJson(initial), a.can(Role.ADMIN), !views.repositories(a.tenant()).isEmpty()));
     }
 
     /** JSON that is safe inside a script element: no "</script>", no HTML comment or CDATA markers. */

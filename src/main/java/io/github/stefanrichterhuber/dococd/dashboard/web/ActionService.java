@@ -153,6 +153,9 @@ public class ActionService {
     public ActionResult deploy(Access a, String repoId, String instanceId) {
         require(a, Role.OPERATOR);
         TenantDef t = a.tenant();
+        if (!t.repositoryActions()) {
+            throw new NotFoundException();
+        }
         RepoDef repo = registry.repositoriesOf(t).stream().filter(r -> r.id().equals(repoId)).findFirst()
                 .orElseThrow(NotFoundException::new);
         if (!registry.deployTargets(t, repo).contains(instanceId)) {
@@ -169,6 +172,9 @@ public class ActionService {
     /** Compacts the Git mirrors of the instance, or only of one repository. */
     public ActionResult compact(Access a, String instanceId, String repoId, String mode) {
         require(a, Role.ADMIN);
+        if (!a.tenant().repositoryActions()) {
+            throw new NotFoundException();
+        }
         InstanceDef def = instance(instanceId);
         String repository = null;
         if (repoId != null && !repoId.isBlank()) {
@@ -223,7 +229,7 @@ public class ActionService {
         return context;
     }
 
-    /** Restricted tenants may only act on projects deployed from their repositories. */
+    /** Restricted tenants may only act on their projects (of their repositories, matching their labels). */
     private void requireProject(TenantDef t, String instanceId, String project, String context) {
         if (!t.restricted()) {
             return;
