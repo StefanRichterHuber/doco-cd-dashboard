@@ -172,7 +172,8 @@ export class ResourcesPanel extends LitElement {
         : chart.series.length === 0
           ? html`<div class="empty">No data in this period.</div>`
           : html`<dcd-line-chart .columns=${columns} .series=${chart.series} .format=${format}
-              ?binary=${chart.unit === 'bytes' || chart.unit === 'bytes/s'}>${queries}</dcd-line-chart>`}
+              ?binary=${chart.unit === 'bytes' || chart.unit === 'bytes/s'} ?stacked=${chart.stacked}
+              >${queries}</dcd-line-chart>`}
       ${chart.note ? html`<div class="muted small">${chart.note}</div>` : nothing}
       ${chart.series.length === 0 && chart.queries.length
         ? html`<wa-details summary="Query" appearance="plain">${queries}</wa-details>`

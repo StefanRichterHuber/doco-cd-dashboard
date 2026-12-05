@@ -21,6 +21,7 @@ import org.jboss.logging.Logger;
  * doco-cd-dashboard.metric.battery.title: Battery
  * doco-cd-dashboard.metric.battery.unit: percent
  * doco-cd-dashboard.metric.battery.legend: {{device}}
+ * doco-cd-dashboard.metric.battery.stack: false
  * </pre>
  *
  * The query runs as written (only $__rate_interval is replaced); a definition that cannot run is kept with an error,
@@ -36,12 +37,15 @@ public final class CustomMetrics {
     public static final int MAX_QUERY = 1000;
     public static final Set<String> UNITS = Set.of("count", "bytes", "bytes/s", "seconds", "percent", "ratio",
             "cores");
-    private static final Set<String> FIELDS = Set.of("query", "title", "unit", "legend");
+    private static final Set<String> FIELDS = Set.of("query", "title", "unit", "legend", "stack");
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]*");
 
-    /** A declared metric; error is set when it cannot be shown (then query may be null). */
+    /**
+     * A declared metric; error is set when it cannot be shown (then query may be null). stack: its series are parts of
+     * a whole, drawn as stacked areas.
+     */
     public record CustomMetric(String id, String service, String title, String unit, String query, String legend,
-            String error) {
+            boolean stack, String error) {
     }
 
     /** One service's labels (without masked ones). */
@@ -71,7 +75,7 @@ public final class CustomMetrics {
             return List.copyOf(all);
         }
         List<CustomMetric> kept = new ArrayList<>(all.subList(0, MAX_METRICS));
-        kept.add(new CustomMetric("more", null, "More metrics", null, null, null, "Only " + MAX_METRICS
+        kept.add(new CustomMetric("more", null, "More metrics", null, null, null, false, "Only " + MAX_METRICS
                 + " metrics per project are shown; " + (all.size() - MAX_METRICS) + " more were left out."));
         return List.copyOf(kept);
     }
@@ -103,6 +107,7 @@ public final class CustomMetrics {
         String unit = blankToNull(f.get("unit"));
         String query = blankToNull(f.get("query"));
         String legend = blankToNull(f.get("legend"));
+        String stack = blankToNull(f.get("stack"));
         String shown = title == null ? id : title;
         String error = null;
         if (!ID.matcher(id).matches()) {
@@ -113,14 +118,17 @@ public final class CustomMetrics {
             error = "The query is longer than " + MAX_QUERY + " characters";
         } else if (unit != null && !UNITS.contains(unit)) {
             error = "Unknown unit '" + unit + "'; one of " + new java.util.TreeSet<>(UNITS);
+        } else if (stack != null && !stack.equalsIgnoreCase("true") && !stack.equalsIgnoreCase("false")) {
+            error = "stack is true or false, not '" + stack + "'";
         }
-        return new CustomMetric(id, service, shown, unit, error == null ? query : null, legend, error);
+        return new CustomMetric(id, service, shown, unit, error == null ? query : null, legend,
+                "true".equalsIgnoreCase(stack), error);
     }
 
     private static boolean sameDefinition(CustomMetric a, CustomMetric b) {
         return Objects.equals(a.query(), b.query()) && Objects.equals(a.title(), b.title())
                 && Objects.equals(a.unit(), b.unit()) && Objects.equals(a.legend(), b.legend())
-                && Objects.equals(a.error(), b.error());
+                && a.stack() == b.stack() && Objects.equals(a.error(), b.error());
     }
 
     private static String blankToNull(String s) {

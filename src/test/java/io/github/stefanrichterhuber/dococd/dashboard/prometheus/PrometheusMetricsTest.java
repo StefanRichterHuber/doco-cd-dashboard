@@ -56,6 +56,7 @@ class PrometheusMetricsTest {
                 all.getFirst().parts().getFirst().query());
         assertEquals("{{container_label_com_docker_compose_project}}", all.getFirst().parts().getFirst().legend());
         assertTrue(all.get(2).parts().get(1).query().contains("interface!~"), all.get(2).parts().get(1).query());
+        assertEquals(List.of(true, true, false), all.stream().map(PrometheusMetrics.ChartSpec::stacked).toList());
         // a regular expression of exactly these projects; its characters are matched literally
         var some = PrometheusMetrics.instanceCharts(p, java.util.Set.of("web", "a.b+c"), Duration.ofMinutes(2));
         assertEquals("sum by (container_label_com_docker_compose_project) (container_memory_working_set_bytes"
@@ -76,7 +77,23 @@ class PrometheusMetricsTest {
         assertEquals(2, charts.get(2).parts().size());
         // a container on the host network sees the bridges and veths too: they would count traffic twice
         assertTrue(charts.get(2).parts().getFirst().query().contains(
-                "interface!~\"lo|veth.*|br-.*|docker.*|virbr.*\""), charts.get(2).parts().getFirst().query());
+                "interface!~" + PromQL.quote(PrometheusMetrics.PSEUDO_NET)), charts.get(2).parts().getFirst().query());
+        // CPU and memory per service add up to the project: stacked; received and sent do not
+        assertEquals(List.of(true, true, false),
+                charts.stream().map(PrometheusMetrics.ChartSpec::stacked).toList());
+    }
+
+    @Test
+    void networkSumsCountOnlyInterfacesThatDoNotPassOnOthersTraffic() {
+        // PromQL anchors the regular expression; so does matches()
+        var pseudo = java.util.regex.Pattern.compile(PrometheusMetrics.PSEUDO_NET);
+        for (String passOn : List.of("lo", "veth07e0eb4", "br-1fb35e92aea4", "br0", "bond0", "docker0",
+                "docker_gwbridge", "virbr0", "lxcbr0", "lxdbr0", "dummy0")) {
+            assertTrue(pseudo.matcher(passOn).matches(), passOn);
+        }
+        for (String nic : List.of("eth0", "eth2", "enp3s0", "wlan0", "wpan0")) {
+            assertFalse(pseudo.matcher(nic).matches(), nic);
+        }
     }
 
     @Test
@@ -89,10 +106,11 @@ class PrometheusMetricsTest {
     @Test
     void declaredMetricsGetTheRateWindowOrTheirError() {
         var ok = PrometheusMetrics.customChart(new CustomMetric("rps", "app", "Requests", null,
-                "sum(rate(http_requests_total[$__rate_interval]))", null, null), Duration.ofMinutes(10));
+                "sum(rate(http_requests_total[$__rate_interval]))", null, true, null), Duration.ofMinutes(10));
         assertEquals("custom-rps", ok.id());
+        assertTrue(ok.stacked());
         assertEquals("sum(rate(http_requests_total[600s]))", ok.parts().getFirst().query());
-        var bad = PrometheusMetrics.customChart(new CustomMetric("x", "app", "x", null, null, null, "broken"),
+        var bad = PrometheusMetrics.customChart(new CustomMetric("x", "app", "x", null, null, null, false, "broken"),
                 Duration.ofMinutes(10));
         assertEquals("broken", bad.error());
         assertTrue(bad.parts().isEmpty());

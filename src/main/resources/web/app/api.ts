@@ -349,6 +349,8 @@ export interface MetricChart {
   queries: string[];
   error?: string;
   note?: string;
+  /** The series are parts of a whole: drawn as stacked areas. */
+  stacked: boolean;
 }
 
 /** Charts of one range; columns are the times of the points. */

@@ -1,7 +1,9 @@
 // Line chart in SVG for time series (Prometheus): one line per series, a gap where a value is missing, a crosshair
 // with every series' value on hover, a legend for two or more series, labels at the line ends for up to four, and a
-// table of last, average and maximum per series (with anything slotted, e.g. the query, below it). Colors follow the series' position: the eight --dcd-cat-* slots,
-// then --dcd-neutral (never a generated hue).
+// table of last, average and maximum per series (with anything slotted, e.g. the query, below it). Colors follow the
+// series' position: the eight --dcd-cat-* slots, then --dcd-neutral (never a generated hue).
+// stacked: the series are parts of a whole, drawn as areas on top of each other (the first at the bottom), so the top
+// edge is the total; a missing value counts as 0 unless all series miss it. Tooltip and table then add the total.
 import { LitElement, css, html, nothing, svg } from 'lit';
 import { shared } from './shared';
 
@@ -27,6 +29,7 @@ export class LineChart extends LitElement {
     series: { attribute: false },
     format: { attribute: false },
     binary: { type: Boolean },
+    stacked: { type: Boolean },
     height: { type: Number },
     width: { state: true },
     hover: { state: true },
@@ -38,6 +41,7 @@ export class LineChart extends LitElement {
   declare format: (value: number | null | undefined) => string;
   /** Round the axis on powers of 1024 (bytes), so the ticks read 4 GB rather than 3.7 GB. */
   declare binary: boolean;
+  declare stacked: boolean;
   declare height: number;
   declare width: number;
   declare hover: number | null;
@@ -53,6 +57,7 @@ export class LineChart extends LitElement {
     this.series = [];
     this.format = (v) => (v == null ? '–' : String(v));
     this.binary = false;
+    this.stacked = false;
     this.height = 180;
     this.width = 600;
     this.hover = null;
@@ -94,6 +99,16 @@ export class LineChart extends LitElement {
         border-radius: 1px;
         margin-right: 4px;
         vertical-align: 3px;
+      }
+      :host([stacked]) .swatch {
+        height: 8px;
+        border-radius: 2px;
+        vertical-align: 0;
+      }
+      .tooltip .total,
+      tr.total td {
+        border-top: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+        font-weight: var(--wa-font-weight-semibold);
       }
       svg {
         display: block;
@@ -140,12 +155,12 @@ export class LineChart extends LitElement {
     `,
   ];
 
-  /** Lowest and highest value of all series (0 is always in range when all values are positive). */
-  private extent(): [number, number] {
+  /** Lowest and highest of the values (0 is always in range when all values are positive). */
+  private extent(lists: (number | null)[][]): [number, number] {
     let lo = Infinity;
     let hi = -Infinity;
-    for (const s of this.series) {
-      for (const v of s.values) {
+    for (const values of lists) {
+      for (const v of values) {
         if (v == null) continue;
         lo = Math.min(lo, v);
         hi = Math.max(hi, v);
@@ -165,7 +180,8 @@ export class LineChart extends LitElement {
     const right = PAD.right + (labelled ? LABEL_SPACE : 0);
     const plotW = width - PAD.left - right;
     const plotH = height - PAD.top - PAD.bottom;
-    const [min, max] = this.extent();
+    const stack = this.stacked ? stackUp(series) : null;
+    const [min, max] = this.extent(stack ? [...stack.tops, ...stack.bases] : series.map((s) => s.values));
     const n = columns.length;
     const x = (i: number) => PAD.left + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
     const y = (v: number) => PAD.top + plotH - ((v - min) / (max - min)) * plotH;
@@ -199,7 +215,18 @@ export class LineChart extends LitElement {
             ? svg`<text class="tick" x=${x(i)} y=${height - 6} text-anchor="middle">${tickFormat.format(new Date(c))}</text>`
             : nothing,
         )}
-        ${[...series.keys()].reverse().map((i) => {
+        ${stack
+          ? series.map((_, i) => {
+              const dimmed = this.focus != null && this.focus !== i;
+              // the band, then its top edge in the surface color: a thin gap to the band above
+              return svg`<g opacity=${dimmed ? 0.25 : 1}>
+                <path d=${area(stack.tops[i], stack.bases[i], x, y)} fill=${seriesColor(i)} fill-opacity="0.85"></path>
+                <path d=${path(stack.tops[i], x, y)} fill="none" stroke="var(--wa-color-surface-default)"
+                  stroke-width="1" stroke-linejoin="round"></path>
+              </g>`;
+            })
+          : nothing}
+        ${[...series.keys()].reverse().filter(() => !stack).map((i) => {
           const s = series[i];
           const dimmed = this.focus != null && this.focus !== i;
           return svg`<g opacity=${dimmed ? 0.2 : 1}>
@@ -212,12 +239,17 @@ export class LineChart extends LitElement {
             )}
           </g>`;
         })}
-        ${labelled ? this.endLabels(x, y, width - right, PAD.top, PAD.top + plotH) : nothing}
+        ${labelled
+          ? this.endLabels(
+              // a line's label at its end; a band's in the middle of its end
+              (i, j) => (stack ? (y(stack.tops[i][j]!) + y(stack.bases[i][j]!)) / 2 : y(series[i].values[j]!)),
+              width - right, PAD.top, PAD.top + plotH)
+          : nothing}
         ${this.hover != null
           ? svg`<line x1=${x(this.hover)} x2=${x(this.hover)} y1=${PAD.top} y2=${PAD.top + plotH}
               stroke="var(--dcd-axis)" stroke-width="1"></line>
             ${series.map((s, i) => {
-              const v = s.values[this.hover!];
+              const v = stack ? (s.values[this.hover!] == null ? null : stack.tops[i][this.hover!]) : s.values[this.hover!];
               return v == null
                 ? nothing
                 : svg`<circle cx=${x(this.hover!)} cy=${y(v)} r="4" fill=${seriesColor(i)}
@@ -225,9 +257,9 @@ export class LineChart extends LitElement {
             })}`
           : nothing}
       </svg>
-      ${this.hover != null ? this.tooltip(this.hover, x(this.hover), plotW) : nothing}
+      ${this.hover != null ? this.tooltip(this.hover, x(this.hover), plotW, stack?.totals ?? null) : nothing}
       ${series.length
-        ? html`<wa-details summary="Values and query" appearance="plain">${this.table()}<slot></slot></wa-details>`
+        ? html`<wa-details summary="Values and query" appearance="plain">${this.table(stack?.totals ?? null)}<slot></slot></wa-details>`
         : nothing}
     `;
   }
@@ -241,13 +273,12 @@ export class LineChart extends LitElement {
     this.hover = ratio < -0.02 || ratio > 1.02 ? null : Math.min(n - 1, Math.max(0, Math.round(ratio * (n - 1))));
   }
 
-  /** Series names at the end of their lines, pushed apart so they never overlap. */
-  private endLabels(x: (i: number) => number, y: (v: number) => number, plotRight: number, top: number,
-    bottom: number) {
+  /** Series names at the end of their lines (or bands), pushed apart so they never overlap. */
+  private endLabels(yAt: (i: number, j: number) => number, plotRight: number, top: number, bottom: number) {
     const ends = this.series
       .map((s, i) => {
         const j = lastIndex(s.values);
-        return j < 0 ? null : { i, label: s.label, y: y(s.values[j]!) };
+        return j < 0 ? null : { i, label: s.label, y: yAt(i, j) };
       })
       .filter((e): e is { i: number; label: string; y: number } => e != null)
       .sort((a, b) => a.y - b.y);
@@ -260,11 +291,12 @@ export class LineChart extends LitElement {
     );
   }
 
-  private tooltip(i: number, left: number, plotW: number) {
+  private tooltip(i: number, left: number, plotW: number, totals: (number | null)[] | null) {
     const rows = this.series
       .map((s, k) => ({ k, label: s.label, v: s.values[i] }))
       .filter((r) => r.v != null)
-      .sort((a, b) => b.v! - a.v!);
+      // stacked: in the order of the bands, top first; else the largest first
+      .sort((a, b) => (totals ? b.k - a.k : b.v! - a.v!));
     const shown = rows.slice(0, 10);
     const flip = left > PAD.left + plotW * 0.6;
     return html`<div class="tooltip" style="${flip ? `right:${this.width - left + 12}px` : `left:${left + 12}px`}">
@@ -276,24 +308,28 @@ export class LineChart extends LitElement {
         </div>`,
       )}
       ${rows.length > shown.length ? html`<div class="muted">${rows.length - shown.length} more</div>` : nothing}
+      ${totals && totals[i] != null
+        ? html`<div class="row total"><span>Total</span><span class="num">${this.format(totals[i])}</span></div>`
+        : nothing}
       ${rows.length === 0 ? html`<div class="muted">No value</div>` : nothing}
     </div>`;
   }
 
-  private table() {
+  private table(totals: (number | null)[] | null) {
+    const cells = (values: (number | null)[]) => {
+      const present = values.filter((v): v is number => v != null);
+      const j = lastIndex(values);
+      return html`<td class="right num">${this.format(j < 0 ? null : values[j])}</td>
+        <td class="right num">${this.format(present.length ? present.reduce((a, b) => a + b, 0) / present.length : null)}</td>
+        <td class="right num">${this.format(present.length ? Math.max(...present) : null)}</td>`;
+    };
     return html`<table class="values">
       <thead><tr><th>Series</th><th class="right">Last</th><th class="right">Average</th><th class="right">Maximum</th></tr></thead>
       <tbody>
-        ${this.series.map((s, i) => {
-          const values = s.values.filter((v): v is number => v != null);
-          const j = lastIndex(s.values);
-          return html`<tr>
-            <td><span class="swatch" style="background:${seriesColor(i)}"></span>${s.label}</td>
-            <td class="right num">${this.format(j < 0 ? null : s.values[j])}</td>
-            <td class="right num">${this.format(values.length ? values.reduce((a, b) => a + b, 0) / values.length : null)}</td>
-            <td class="right num">${this.format(values.length ? Math.max(...values) : null)}</td>
-          </tr>`;
-        })}
+        ${this.series.map(
+          (s, i) => html`<tr><td><span class="swatch" style="background:${seriesColor(i)}"></span>${s.label}</td>${cells(s.values)}</tr>`,
+        )}
+        ${totals ? html`<tr class="total"><td>Total</td>${cells(totals)}</tr>` : nothing}
       </tbody>
     </table>`;
   }
@@ -311,6 +347,51 @@ function path(values: (number | null)[], x: (i: number) => number, y: (v: number
     d += `${open ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
     open = true;
   });
+  return d;
+}
+
+/**
+ * The series stacked in their order: per series the lower (bases) and upper (tops) edge of its band, and the total.
+ * A column where every series misses its value stays a gap; otherwise a missing value counts as 0.
+ */
+function stackUp(series: LineSeries[]) {
+  const n = Math.max(0, ...series.map((s) => s.values.length));
+  const tops: (number | null)[][] = series.map(() => new Array(n).fill(null));
+  const bases: (number | null)[][] = series.map(() => new Array(n).fill(null));
+  const totals: (number | null)[] = new Array(n).fill(null);
+  for (let j = 0; j < n; j++) {
+    if (series.every((s) => s.values[j] == null)) continue;
+    let sum = 0;
+    series.forEach((s, i) => {
+      bases[i][j] = sum;
+      sum += s.values[j] ?? 0;
+      tops[i][j] = sum;
+    });
+    totals[j] = sum;
+  }
+  return { tops, bases, totals };
+}
+
+/** SVG path of a band between two edges: along the top, back along the base; a gap ends a piece. */
+function area(tops: (number | null)[], bases: (number | null)[], x: (i: number) => number, y: (v: number) => number) {
+  let d = '';
+  let start = -1;
+  const close = (end: number) => {
+    if (start < 0) return;
+    // a single column has no width: draw it 4 px wide so the value is still visible (as a line draws a dot)
+    const w = end === start ? 2 : 0;
+    let piece = '';
+    for (let k = start; k <= end; k++) piece += `${k === start ? 'M' : 'L'}${(x(k) - (k === start ? w : 0)).toFixed(1)},${y(tops[k]!).toFixed(1)}`;
+    if (w) piece += `L${(x(end) + w).toFixed(1)},${y(tops[end]!).toFixed(1)}L${(x(end) + w).toFixed(1)},${y(bases[end]!).toFixed(1)}`;
+    for (let k = end; k >= start; k--) piece += `L${(x(k) - (k === start ? w : 0)).toFixed(1)},${y(bases[k]!).toFixed(1)}`;
+    d += piece + 'Z';
+    start = -1;
+  };
+  tops.forEach((t, j) => {
+    if (t == null) close(j - 1);
+    else if (start < 0) start = j;
+  });
+  close(tops.length - 1);
   return d;
 }
 

@@ -78,6 +78,7 @@
             "doco-cd-dashboard.metric.requests.query": "sum by (code) (rate(shop_http_requests_total[$__rate_interval]))",
             "doco-cd-dashboard.metric.requests.title": "Requests",
             "doco-cd-dashboard.metric.requests.legend": "HTTP {{code}}",
+            "doco-cd-dashboard.metric.requests.stack": "true",
             "doco-cd-dashboard.metric.Bad_ID": "up",
             "com.centurylinklabs.watchtower.enable": "false",
             "traefik.enable": "true",

@@ -115,6 +115,7 @@ mapping('alpha-project-shop', 'GET', urlPath='/alpha/v1/api/project/shop-web', r
          'doco-cd-dashboard.metric.requests.query': 'sum by (code) (rate(shop_http_requests_total[$__rate_interval]))',
          'doco-cd-dashboard.metric.requests.title': 'Requests',
          'doco-cd-dashboard.metric.requests.legend': 'HTTP {{code}}',
+         'doco-cd-dashboard.metric.requests.stack': 'true',
          'doco-cd-dashboard.metric.Bad_ID': 'up',
          'com.centurylinklabs.watchtower.enable': 'false',
          # Traefik: an http router that redirects and an https router behind an IP allowlist and auth from a file
