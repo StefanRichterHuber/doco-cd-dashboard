@@ -70,6 +70,18 @@ public interface DashboardConfig {
     /** Reactions to alerts that Alertmanager sends to /hooks/alertmanager. */
     Reactions reactions();
 
+    /** The MCP endpoint (/mcp) for AI agents. */
+    Mcp mcp();
+
+    interface Mcp {
+        /**
+         * Off by default: /mcp then answers 404. On, its read-only tools show what the user sees on the pages, with
+         * the same login, tenants and roles.
+         */
+        @WithDefault("false")
+        boolean enabled();
+    }
+
     interface Reactions {
         /** Off by default; tenants must allow them too (tenants.&lt;id&gt;.reactions). */
         @WithDefault("false")

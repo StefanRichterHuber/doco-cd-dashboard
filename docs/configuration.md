@@ -113,6 +113,7 @@ All keys are under `dashboard:`.
 | `auth.mode` | `oidc` | `none`: no login, see [Without login](#without-login) |
 | `auth.anonymous-role` | `viewer` | With `auth.mode: none`: the role everyone gets |
 | `public-url` | – | The dashboard's address, e.g. `https://dashboard.example.com`; for the project link in issues |
+| `mcp.enabled` | `false` | The MCP endpoint `/mcp` for AI agents, read-only; see [MCP](mcp.md) |
 | `hide-unmanaged-projects` | `false` | Leave out the Compose projects doco-cd did not deploy, on every instance without its own setting; see [Hiding projects](#hiding-projects) |
 | **`instances.<id>`** | | A doco-cd instance |
 | `.name` | id | Display name |
