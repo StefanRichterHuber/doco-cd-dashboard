@@ -52,6 +52,25 @@ export function sortHeader(label: string, key: string, sort: Sort, onSort: (key:
 }
 
 /**
+ * The sort as a "Sort by" select of the sortable columns (key, label) and a button for the direction: for narrow
+ * screens, where table.cards hides the column headers (shared.ts shows .sort-control only there).
+ */
+export function sortSelect(columns: [string, string][], sort: Sort, onSort: (sort: Sort) => void) {
+  return html`<span class="sort-control">
+    <wa-select size="s" label="Sort by" value=${sort.key}
+      @change=${(e: Event) => {
+        const key = (e.target as any).value;
+        if (key && key !== sort.key) onSort({ key, desc: false });
+      }}>
+      ${columns.map(([key, label]) => html`<wa-option value=${key}>${label}</wa-option>`)}
+    </wa-select>
+    <wa-button size="s" appearance="outlined" @click=${() => onSort({ key: sort.key, desc: !sort.desc })}
+      title=${sort.desc ? 'Descending, click for ascending' : 'Ascending, click for descending'}
+      aria-label=${sort.desc ? 'Descending' : 'Ascending'}>${sort.desc ? '▼' : '▲'}</wa-button>
+  </span>`;
+}
+
+/**
  * The rows that pass the chosen options: within a group any chosen option may match, every group with a choice must
  * match. A group with all its options chosen does not narrow anything.
  */

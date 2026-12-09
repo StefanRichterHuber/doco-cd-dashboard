@@ -51,3 +51,21 @@ document.addEventListener('wa-select', (e: Event) => {
   const href = item?.dataset?.href;
   if (href) window.location.href = href;
 });
+
+// Narrow screens: the side navigation is a drawer under the top bar, opened by the burger button; a tap beside it
+// or Escape closes it.
+const shell = document.querySelector<HTMLElement>('.shell');
+const menuToggle = document.querySelector<HTMLElement>('.menu-toggle');
+const setMenu = (open: boolean) => {
+  if (!shell || !menuToggle) return;
+  const topbar = document.querySelector<HTMLElement>('.topbar');
+  if (topbar) shell.style.setProperty('--dcd-topbar-height', `${topbar.offsetHeight}px`);
+  shell.classList.toggle('nav-open', open);
+  menuToggle.setAttribute('aria-expanded', String(open));
+  menuToggle.querySelector('wa-icon')?.setAttribute('name', open ? 'xmark' : 'bars');
+};
+menuToggle?.addEventListener('click', () => setMenu(!shell?.classList.contains('nav-open')));
+document.querySelector('.nav-backdrop')?.addEventListener('click', () => setMenu(false));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && shell?.classList.contains('nav-open')) setMenu(false);
+});

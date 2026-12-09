@@ -62,7 +62,7 @@ export const shared = css`
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
     gap: var(--wa-space-m);
   }
   .scroll {
@@ -129,6 +129,12 @@ export const shared = css`
     margin-bottom: var(--wa-space-m);
   }
   /* Labels select (list-controls.ts): label names are long */
+  /* "Sort by" (list-controls.ts sortSelect): only where table.cards hides the sortable column headers */
+  .sort-control {
+    display: none;
+    align-items: end;
+    gap: var(--wa-space-2xs);
+  }
   wa-select.labels-select {
     width: 24rem;
     max-width: 100%;
@@ -142,6 +148,71 @@ export const shared = css`
   }
   wa-select.labels-select wa-option.label-value-option {
     padding-inline-start: var(--wa-space-l);
+  }
+  /* phones: tighter spacing, smaller cards' padding */
+  @media (max-width: 600px) {
+    h1 {
+      font-size: var(--wa-font-size-l);
+    }
+    .stack {
+      gap: var(--wa-space-m);
+    }
+    wa-card {
+      --spacing: var(--wa-space-m);
+    }
+  }
+  /* narrow screens (the width at which the side navigation becomes a drawer, styles.css) */
+  @media (max-width: 800px) {
+    .sort-control {
+      display: inline-flex;
+    }
+    /* A table with class "cards" shows each row as a block instead of a wide row: its cells flow side by side; a
+       cell with data-label gets a line of its own headed by that label, one with class "full" without a label. */
+    table.cards > thead {
+      display: none;
+    }
+    table.cards,
+    table.cards > tbody {
+      display: block;
+    }
+    table.cards > tbody > tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--wa-space-3xs) var(--wa-space-s);
+      padding: var(--wa-space-xs) 0;
+      border-bottom: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+    }
+    table.cards > tbody > tr > td {
+      border-bottom: none;
+      padding: 0;
+      text-align: left;
+    }
+    table.cards > tbody > tr > td[data-label],
+    table.cards > tbody > tr > td.full,
+    table.cards > tbody > tr > td[colspan] {
+      flex: 1 1 100%;
+    }
+    /* e.g. the name: takes the room left on its line, so what follows (a state badge) sits at the right */
+    table.cards > tbody > tr > td.grow {
+      flex: 1 1 auto;
+    }
+    /* cells on the first line, before the others (e.g. an actions menu that comes last in the row) */
+    table.cards > tbody > tr > td.lead {
+      order: -1;
+    }
+    /* a labelled cell that stays on the line with its neighbours */
+    table.cards > tbody > tr > td[data-label].inline {
+      flex: 0 1 auto;
+    }
+    table.cards > tbody > tr > td[data-label]::before {
+      content: attr(data-label) ': ';
+      color: var(--wa-color-text-quiet);
+      font-family: var(--wa-font-family-body);
+    }
+    table.cards .actions {
+      justify-content: flex-start;
+    }
   }
 `;
 

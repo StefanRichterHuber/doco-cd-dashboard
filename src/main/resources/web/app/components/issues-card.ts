@@ -92,16 +92,16 @@ export class IssuesCard extends LitElement {
         ? this.error ? nothing : html`<wa-spinner></wa-spinner>`
         : d.issues.length === 0
           ? html`<div class="empty">No issues opened by the dashboard for this project.</div>`
-          : html`<div class="scroll"><table>
+          : html`<div class="scroll"><table class="cards">
               <thead><tr><th></th><th>Issue</th><th>About</th><th>Updated</th></tr></thead>
               <tbody>
                 ${d.issues.map(
                   (i) => html`<tr>
                     <td><wa-icon class=${i.open ? 'open' : 'closed'} name=${i.open ? 'circle-dot' : 'circle-check'}
                       label=${i.open ? 'open' : 'closed'}></wa-icon></td>
-                    <td class="wrap"><a href=${i.url} target="_blank" rel="noopener noreferrer">#${i.number}</a> ${i.title}</td>
-                    <td class="small">${i.type === 'logs' ? 'error lines' : i.type.replace(/^alert:/, 'alert ')}</td>
-                    <td class="small nowrap">${i.updatedAt ? html`<wa-relative-time date=${i.updatedAt} sync></wa-relative-time>` : '–'}</td>
+                    <td class="wrap grow"><a href=${i.url} target="_blank" rel="noopener noreferrer">#${i.number}</a> ${i.title}</td>
+                    <td class="small inline" data-label="About">${i.type === 'logs' ? 'error lines' : i.type.replace(/^alert:/, 'alert ')}</td>
+                    <td class="small nowrap inline" data-label="Updated">${i.updatedAt ? html`<wa-relative-time date=${i.updatedAt} sync></wa-relative-time>` : '–'}</td>
                   </tr>`,
                 )}
               </tbody>

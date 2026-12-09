@@ -63,29 +63,29 @@ export function repoCard(r: RepoView, can: Can, tenant: string, withTargets = tr
     ${withTargets
       ? r.targets.length === 0
         ? html`<div class="empty">No instance of this tenant deploys this repository.</div>`
-        : html`<div class="scroll" style="margin-top: var(--wa-space-s)"><table>
+        : html`<div class="scroll" style="margin-top: var(--wa-space-s)"><table class="cards">
             <thead><tr><th>Instance</th><th>Deployed revision</th><th>Last run</th><th>Sync window</th>
               ${can.operate ? html`<th class="right">Actions</th>` : nothing}</tr></thead>
             <tbody>
               ${r.targets.map(
                 (t) => html`<tr>
-                  <td><a href="t/${tenant}/i/${t.instance}">${t.instanceName}</a></td>
-                  <td>${t.deployedRevisions.length
+                  <td class="full"><a href="t/${tenant}/i/${t.instance}">${t.instanceName}</a></td>
+                  <td data-label="Deployed">${t.deployedRevisions.length
                     ? html`<span class="mono">${t.deployedRevisions.map(sha).join(', ')}</span>
                         ${t.drift === true
                           ? html` <dcd-status variant="warning" label="Behind ${sha(s.sha)}"></dcd-status>`
                           : t.drift === false ? html` <dcd-status variant="success" label="Current"></dcd-status>` : nothing}`
                     : html`<span class="muted">nothing deployed</span>`}</td>
-                  <td>${t.lastRun
+                  <td data-label="Last run">${t.lastRun
                     ? html`<dcd-status kind="run" value=${t.lastRun.status}></dcd-status>
                         <wa-relative-time date=${t.lastRun.created_at} sync></wa-relative-time>
                         <span class="muted">(${TRIGGER_LABEL[t.lastRun.trigger] ?? t.lastRun.trigger})</span>`
                     : html`<span class="muted">none</span>`}</td>
-                  <td>${t.blockingWindows?.length
+                  <td data-label="Sync window">${t.blockingWindows?.length
                     ? html`<dcd-status variant="warning" label="Blocked: ${t.blockingWindows.join(', ')}"></dcd-status>`
                     : html`<span class="muted">open</span>`}</td>
                   ${can.operate
-                    ? html`<td class="right"><div class="actions">
+                    ? html`<td class="right full"><div class="actions">
                         <wa-button size="s" variant="brand" @click=${() => deploy(tenant, r.id, r.name, t.instance, t.instanceName)}>
                           <wa-icon slot="start" name="rocket"></wa-icon>Deploy now</wa-button>
                         ${can.admin

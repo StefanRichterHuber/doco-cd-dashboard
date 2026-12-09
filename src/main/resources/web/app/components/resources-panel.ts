@@ -71,7 +71,7 @@ export class ResourcesPanel extends LitElement {
     css`
       .grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr));
         gap: var(--wa-space-l) var(--wa-space-xl);
       }
       h3 {
@@ -80,6 +80,7 @@ export class ResourcesPanel extends LitElement {
       }
       .chart-head {
         display: flex;
+        flex-wrap: wrap;
         justify-content: space-between;
         align-items: center;
         gap: var(--wa-space-s);
@@ -101,6 +102,14 @@ export class ResourcesPanel extends LitElement {
         flex-wrap: wrap;
         gap: var(--wa-space-xl);
         align-items: flex-start;
+      }
+      .facts > .scroll {
+        max-width: 100%;
+      }
+      @media (max-width: 800px) {
+        .facts > .scroll {
+          flex: 1 1 100%;
+        }
       }
     `,
   ];
@@ -221,23 +230,23 @@ export class ResourcesPanel extends LitElement {
         ? html`<div><div class="muted small">Up for</div><strong>${duration(h.uptime * 1000)}</strong></div>`
         : nothing}
       ${h.filesystems.length
-        ? html`<table>
+        ? html`<div class="scroll"><table class="cards">
             <thead><tr><th>Filesystem</th><th>Device</th><th class="right">Size</th><th class="right">Free</th><th class="right">Used</th></tr></thead>
             <tbody>
               ${h.filesystems.map((f) => {
                 const used = f.size && f.avail != null ? 1 - f.avail / f.size : null;
                 return html`<tr>
-                  <td class="mono">${f.mountpoint}</td>
-                  <td class="mono small">${f.device ?? ''} ${f.fstype ? html`<span class="muted">${f.fstype}</span>` : nothing}</td>
-                  <td class="right num">${bytes(f.size)}</td>
-                  <td class="right num">${bytes(f.avail)}</td>
-                  <td class="right num">${percent(used)}${used != null && used >= 0.9
+                  <td class="mono full">${f.mountpoint}</td>
+                  <td class="mono small full">${f.device ?? ''} ${f.fstype ? html`<span class="muted">${f.fstype}</span>` : nothing}</td>
+                  <td class="right num inline" data-label="Size">${bytes(f.size)}</td>
+                  <td class="right num inline" data-label="Free">${bytes(f.avail)}</td>
+                  <td class="right num inline" data-label="Used">${percent(used)}${used != null && used >= 0.9
                     ? html` <dcd-status variant="danger" label="almost full"></dcd-status>`
                     : nothing}</td>
                 </tr>`;
               })}
             </tbody>
-          </table>`
+          </table></div>`
         : nothing}
     </div>`;
   }

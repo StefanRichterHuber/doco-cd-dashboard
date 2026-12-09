@@ -35,7 +35,7 @@ export class MetricsPanel extends LitElement {
     css`
       .charts {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr));
         gap: var(--wa-space-m);
       }
       .gauges {
@@ -194,16 +194,16 @@ export class MetricsPanel extends LitElement {
                 <h2>Per repository <span class="muted small">(since doco-cd started)</span></h2>
                 ${m.repositories.length === 0
                   ? html`<div class="empty">No repository metrics yet.</div>`
-                  : html`<div class="scroll"><table>
+                  : html`<div class="scroll"><table class="cards">
                       <thead><tr><th>Repository</th><th class="right">Deployments</th><th class="right">Failed</th>
                         <th class="right">Polls</th><th class="right">Poll errors</th><th class="right">Avg. time</th></tr></thead>
                       <tbody>${m.repositories.map(
-                        (r) => html`<tr><td class="wrap">${r.repository}</td>
-                          <td class="right num">${num(r.deployments)}</td>
-                          <td class="right num">${num(r.errors)}</td>
-                          <td class="right num">${num(r.polls)}</td>
-                          <td class="right num">${num(r.pollErrors)}</td>
-                          <td class="right num">${r.avgDeploymentSeconds != null ? duration(r.avgDeploymentSeconds * 1000) : '–'}</td></tr>`,
+                        (r) => html`<tr><td class="wrap full">${r.repository}</td>
+                          <td class="right num inline" data-label="Deployments">${num(r.deployments)}</td>
+                          <td class="right num inline" data-label="Failed">${num(r.errors)}</td>
+                          <td class="right num inline" data-label="Polls">${num(r.polls)}</td>
+                          <td class="right num inline" data-label="Poll errors">${num(r.pollErrors)}</td>
+                          <td class="right num inline" data-label="Avg. time">${r.avgDeploymentSeconds != null ? duration(r.avgDeploymentSeconds * 1000) : '–'}</td></tr>`,
                       )}</tbody>
                     </table></div>`}
               </wa-card>

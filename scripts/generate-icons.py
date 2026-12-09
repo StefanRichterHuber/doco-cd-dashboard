@@ -18,7 +18,7 @@ ICONS = [
     'rocket', 'user', 'right-from-bracket', 'gauge', 'clock-rotate-left', 'code-branch', 'server', 'plug',
     'circle-check', 'circle-xmark', 'triangle-exclamation', 'circle-question', 'circle-info', 'clock', 'play',
     'stop', 'rotate', 'rotate-right', 'trash', 'arrows-up-down', 'cube', 'cubes', 'layer-group', 'calendar-days',
-    'chart-line', 'chart-column', 'box-archive', 'hourglass-half', 'circle-pause', 'ellipsis-vertical', 'xmark',
+    'chart-line', 'chart-column', 'box-archive', 'hourglass-half', 'circle-pause', 'ellipsis-vertical', 'xmark', 'bars',
     'check', 'magnifying-glass', 'link', 'arrow-up-right-from-square', 'code-compare', 'bolt', 'lock',
     'window-maximize', 'compress', 'spinner', 'circle-minus', 'tag', 'tags', 'chevron-down', 'chevron-right', 'copy',
     'eye', 'eye-slash', 'heart-pulse', 'satellite-dish', 'network-wired', 'globe', 'code-commit', 'bell',

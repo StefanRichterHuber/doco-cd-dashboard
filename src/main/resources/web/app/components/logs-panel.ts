@@ -161,6 +161,37 @@ export class LogsPanel extends LitElement {
       .filters wa-select {
         width: 11em;
       }
+      /* phones: time, service and level on one row, the message across the full width below it */
+      @media (max-width: 600px) {
+        .log {
+          max-height: 70dvh;
+          padding: var(--wa-space-2xs) var(--wa-space-xs);
+        }
+        .line,
+        .line.no-service {
+          grid-template-columns: max-content max-content 1fr;
+          gap: 0 var(--wa-space-xs);
+        }
+        .line + .line {
+          border-top: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+          padding-top: 2px;
+          margin-top: 2px;
+        }
+        .msg {
+          grid-column: 1 / -1;
+        }
+        .filters wa-select {
+          flex: 1 1 9em;
+          width: auto;
+        }
+        .filters wa-input {
+          width: 100%;
+        }
+        /* all six ranges in one row */
+        .filters wa-radio {
+          --wa-form-control-padding-inline: var(--wa-space-xs);
+        }
+      }
     `,
   ];
 

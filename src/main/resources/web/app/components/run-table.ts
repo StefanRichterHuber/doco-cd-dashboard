@@ -41,7 +41,7 @@ export class RunTable extends LitElement {
   render() {
     const rows = this.limit ? this.rows.slice(0, this.limit) : this.rows;
     if (rows.length === 0) return html`<div class="empty">No runs. doco-cd keeps runs in memory, so they start over when it restarts.</div>`;
-    return html`<div class="scroll"><table>
+    return html`<div class="scroll"><table class="cards">
       <thead><tr>
         <th>Status</th>
         <th>Started</th>
@@ -62,7 +62,7 @@ export class RunTable extends LitElement {
               ? html`<td class="nowrap"><a href="t/${this.tenant}/i/${r.instance}">${r.instanceName}</a></td>`
               : nothing}
             ${this.compact ? nothing : html`<td class="nowrap">${trigger(r)}</td>`}
-            <td class="wrap">${r.run.repository ?? '–'}${r.run.target ? html` <span class="muted">(${r.run.target})</span>` : nothing}
+            <td class="wrap full">${r.run.repository ?? '–'}${r.run.target ? html` <span class="muted">(${r.run.target})</span>` : nothing}
               ${this.compact
                 ? html`<div class="muted small">${trigger(r)}</div>`
                 : r.run.deployments?.length
@@ -70,9 +70,9 @@ export class RunTable extends LitElement {
                   : nothing}</td>
             ${this.compact
               ? nothing
-              : html`<td class="mono" title=${r.run.revision ?? ''}>${sha(r.run.revision)}</td>
-                  <td class="right num nowrap">${between(r.run.started_at ?? r.run.created_at, r.run.finished_at)}</td>`}
-            <td class="message wrap muted">${r.run.message ?? ''}</td>
+              : html`<td class="mono inline" data-label="Revision" title=${r.run.revision ?? ''}>${sha(r.run.revision)}</td>
+                  <td class="right num nowrap inline" data-label="Duration">${between(r.run.started_at ?? r.run.created_at, r.run.finished_at)}</td>`}
+            <td class="message wrap muted full">${r.run.message ?? ''}</td>
           </tr>`,
         )}
       </tbody>
