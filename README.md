@@ -8,7 +8,7 @@ sees and may do what.
 > **Unofficial.** This project is not affiliated with or endorsed by the doco-cd project. It only uses doco-cd's
 > public [REST API](https://doco.cd/latest/Endpoints/REST-API/).
 
-![Overview of a tenant: instance health, key figures, recent runs and an activity heatmap](docs/images/overview.png)
+![Overview of a tenant: what needs attention, key figures, instance health and an activity heatmap](docs/images/overview.png)
 
 ## Why
 
@@ -27,8 +27,10 @@ to the Docker hosts a safe way to restart a project, run a job or trigger a depl
 
 ### See what is deployed
 
-- **Overview**: every instance's health and doco-cd version, key figures (projects running, runs and success rate
-  over 24 hours, failing jobs), recent runs and an activity heatmap.
+- **Overview**: what needs attention across all instances, worst first: services that are down or fail their
+  health check, failed jobs and deploys, firing alerts, errors in the logs, and checks a project declares in its
+  labels. Below that, every instance's health and doco-cd version, key figures and an activity heatmap. See
+  [Needs attention](docs/signals.md).
 - **Projects**: each Compose project with its containers, state, health, images and labels, sortable and filterable
   (deployed by doco-cd or not, healthy or not, services or jobs, and by the containers' labels). Secret-looking label
   values are masked. Projects doco-cd did not deploy, or that carry a label, can be hidden. See [Hiding projects](docs/configuration.md#hiding-projects).
@@ -237,6 +239,7 @@ point `DOCO_CD_PROMETHEUS_URL` at it instead (see [Metrics](docs/metrics.md)). N
 | --- | --- |
 | [Configuration](docs/configuration.md) | Environment variables, identity providers, reverse proxy or plain HTTP, every `dashboard.yaml` option, roles, API keys |
 | [Annotations](docs/annotations.md) | Links and details from labels and ports, and how to turn them off |
+| [Needs attention](docs/signals.md) | What the overview lists as needing attention, thresholds, checks projects declare, turning signals off |
 | [Logs](docs/logs.md) | Setting up VictoriaLogs and a log agent for the Logs card |
 | [Alerts](docs/alerts.md) | Showing Prometheus alerts on their projects |
 | [Metrics](docs/metrics.md) | Container and host metrics from Prometheus, and metrics projects declare |

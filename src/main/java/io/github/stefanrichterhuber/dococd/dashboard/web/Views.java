@@ -17,6 +17,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.monitor.ProjectRow;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.Section;
 import io.github.stefanrichterhuber.dococd.dashboard.prometheus.PrometheusClient.Alert;
 import io.github.stefanrichterhuber.dococd.dashboard.prometheus.PrometheusMetrics;
+import io.github.stefanrichterhuber.dococd.dashboard.signals.Signal;
 
 /** What the browser gets: views of the snapshots, narrowed to one tenant. Mirrored by web/app/api.ts. */
 public final class Views {
@@ -46,19 +47,32 @@ public final class Views {
     public record RunRow(String instance, String instanceName, Run run) {
     }
 
-    public record JobRow(String instance, String instanceName, ScheduledJob job) {
-    }
-
     public record WindowRow(String instance, String instanceName, SyncWindowReport.Window window) {
     }
 
+    /** signalsCritical, signalsWarning: how many of the tenant's signals have that severity. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Kpis(int instancesUp, int instances, int projectsHealthy, int projects, int runs24h,
-            int succeeded24h, int failed24h, Double successRate, int runningNow, int jobsFailing) {
+            int succeeded24h, int failed24h, Double successRate, int runningNow, int jobsFailing,
+            int signalsCritical, int signalsWarning) {
     }
 
-    public record Overview(TenantRef tenant, Can can, List<InstanceSummary> instances, Kpis kpis, List<RunRow> runs,
-            List<JobRow> failingJobs, List<WindowRow> activeWindows) {
+    /**
+     * signals: what needs attention, worst first (see {@link Signal}); providers: whether each signal provider could
+     * check each instance; runTimes: when the tenant's runs started (for the activity chart).
+     */
+    public record Overview(TenantRef tenant, Can can, List<InstanceSummary> instances, Kpis kpis,
+            List<Signal> signals, List<ProviderRow> providers, List<String> runTimes,
+            List<WindowRow> activeWindows) {
+    }
+
+    /** Whether a signal provider could check an instance (error: why not) and when it last ran. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ProviderRow(String instance, String provider, boolean ok, String error, String checkedAt) {
+    }
+
+    /** What needs attention in a tenant: the signals of all its instances, and the providers' state. */
+    public record Attention(TenantRef tenant, List<Signal> signals, List<ProviderRow> providers) {
     }
 
     public record Runs(TenantRef tenant, List<RunRow> runs, List<String> repositories,
@@ -70,7 +84,8 @@ public final class Views {
 
     public record InstanceView(TenantRef tenant, Can can, InstanceSummary instance, Section<List<ProjectRow>> projects,
             Section<List<StackService>> stacks, Section<List<ScheduledJob>> jobs,
-            Section<SyncWindowReport> syncWindows, Section<List<Run>> runs, InstanceAlerts alerts) {
+            Section<SyncWindowReport> syncWindows, Section<List<Run>> runs, InstanceAlerts alerts,
+            List<Signal> signals) {
     }
 
     /**
@@ -88,10 +103,13 @@ public final class Views {
     public record ProjectAlerts(boolean configured, String error, List<Alert> alerts) {
     }
 
-    /** logs: whether the instance has a log store for this project's context (the Logs card). */
+    /**
+     * logs: whether the instance has a log store for this project's context (the Logs card); signals: what needs
+     * attention in the project.
+     */
     public record ProjectView(TenantRef tenant, Can can, InstanceRef instance, ProjectRow project, boolean live,
             String error, List<RunRow> runs, boolean logs, ProjectAlerts alerts, boolean issues,
-            ProjectMetricsInfo metrics) {
+            ProjectMetricsInfo metrics, List<Signal> signals) {
     }
 
     /**

@@ -58,6 +58,9 @@ public interface DashboardConfig {
 
     Annotations annotations();
 
+    /** What the overview lists as needing attention (unhealthy services, errors in the logs, failed deploys...). */
+    Signals signals();
+
     /**
      * The dashboard's address as users open it, e.g. https://dashboard.example.com. Only for links that leave the
      * browser, such as the project link in an issue.
@@ -168,6 +171,38 @@ public interface DashboardConfig {
     interface Annotations {
         /** Ids of annotation providers to switch off, e.g. [traefik, ports]. */
         Optional<List<String>> disabled();
+    }
+
+    /** The signal providers: what needs attention. */
+    interface Signals {
+        /** Ids of signal providers to switch off, e.g. [deploy, logs]. */
+        Optional<List<String>> disabled();
+
+        /** How often providers that ask another system (VictoriaLogs, Prometheus) run. */
+        @WithDefault("1m")
+        Duration interval();
+
+        /** Thresholds for error and warning lines in the logs (VictoriaLogs). */
+        SignalLogs logs();
+    }
+
+    /** Lines per service and level in the last window; services can set their own with labels. */
+    interface SignalLogs {
+        /** The time window to count lines in. */
+        @WithDefault("15m")
+        Duration window();
+
+        /** Error lines in the window from which a service shows up as a warning. */
+        @WithDefault("1")
+        long errors();
+
+        /** Error lines in the window from which it is critical. */
+        @WithDefault("100")
+        long errorsCritical();
+
+        /** Warning lines in the window from which a service shows up (as info). */
+        @WithDefault("50")
+        long warnings();
     }
 
     /** A doco-cd instance, reached through its REST API. */

@@ -1,12 +1,13 @@
 // Compose projects of an instance with their state, source and actions.
 import { LitElement, css, html, nothing } from 'lit';
 import { projectBadge, projectHealthy, shared } from './shared';
-import type { Alert, Annotation, Can, LinkAnnotation, Project, Resources } from '../api';
+import type { Alert, Annotation, Can, LinkAnnotation, Project, Resources, Signal } from '../api';
 import {
   applyShow, compareBy, labelChoices, labelSelect, labelTest, nextSort, offeredLabels, showSelect, sortHeader, sortSelect, store,
   stored, type ShowOption, type Sort,
 } from './list-controls';
 import { alertsBadge } from './alerts-list';
+import { signalsBadge } from './attention-list';
 import { bytes, percent, sha } from '../format';
 import { deleteProject, projectAction } from './actions';
 
@@ -14,6 +15,7 @@ export class ProjectsTable extends LitElement {
   static properties = {
     projects: { attribute: false },
     alerts: { attribute: false },
+    signals: { attribute: false },
     resources: { attribute: false },
     can: { attribute: false },
     tenant: {},
@@ -27,6 +29,8 @@ export class ProjectsTable extends LitElement {
   declare projects: Project[];
   /** Alerts per project name. */
   declare alerts: Record<string, Alert[]>;
+  /** The instance's signals (what needs attention); those of alerts are left out, alerts have their own badge. */
+  declare signals: Signal[];
   /** Current CPU and memory per project of one context (from Prometheus); no columns when null or empty. */
   declare resources: Resources | null;
   declare can: Can;
@@ -43,6 +47,7 @@ export class ProjectsTable extends LitElement {
     super();
     this.projects = [];
     this.alerts = {};
+    this.signals = [];
     this.resources = null;
     this.filter = '';
     this.sort = stored<Sort>('projects.sort', { key: 'name', desc: false });
@@ -160,6 +165,11 @@ export class ProjectsTable extends LitElement {
       : sha(p.revision);
   }
 
+  private signalsOf(p: Project): Signal[] {
+    return this.signals.filter((x) => !x.stack && x.provider !== 'alerts' && x.project === p.name
+      && x.context === p.context);
+  }
+
   render() {
     const multiContext = new Set(this.projects.map((p) => p.context)).size > 1;
     const usage = this.resources != null && Object.keys(this.resources.projects).length > 0;
@@ -211,7 +221,7 @@ export class ProjectsTable extends LitElement {
                   <td class="name grow lead"><a href=${href}>${p.name}</a>
                     ${p.deployment && p.deployment !== p.name ? html`<div class="muted small">${p.deployment}</div>` : nothing}</td>
                   <td class="lead" title=${p.status ? `docker compose: ${p.status}` : ''}><dcd-status variant=${projectBadge(p).variant} label=${projectBadge(p).label}></dcd-status>
-                    ${alertsBadge(this.alerts[p.name])}</td>
+                    ${alertsBadge(this.alerts[p.name])} ${signalsBadge(this.signalsOf(p))}</td>
                   ${multiContext ? html`<td data-label="Context">${p.context}</td>` : nothing}
                   <td class="wrap full">${this.repository(p)}
                     ${p.reference ? html`<div class="muted small">${p.reference}</div>` : nothing}</td>

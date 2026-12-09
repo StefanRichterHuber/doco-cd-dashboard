@@ -47,7 +47,14 @@ export class KpiTiles extends LitElement {
   ];
 
   private tiles(k: Kpis): Tile[] {
+    const attention = k.signalsCritical + k.signalsWarning;
     return [
+      {
+        label: 'Needs attention',
+        value: num(attention),
+        detail: attention ? `${k.signalsCritical} critical · ${k.signalsWarning} warnings` : 'all fine',
+        tip: 'Critical and warning signals: services down or unhealthy, firing alerts, errors in the logs, failed deploys and jobs (info not counted)',
+      },
       {
         label: 'Instances up',
         value: `${k.instancesUp} / ${k.instances}`,

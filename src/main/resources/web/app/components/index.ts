@@ -9,6 +9,7 @@ import './line-chart';
 import './activity-heatmap';
 import './kpi-tiles';
 import './alerts-list';
+import './attention-list';
 import './issue-dialog';
 import './issues-card';
 import './run-table';

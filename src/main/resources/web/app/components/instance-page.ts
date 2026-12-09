@@ -124,7 +124,8 @@ export class InstancePage extends LiveElement<InstanceView> {
 
         <wa-tab-panel name="projects">
           <dcd-section-error .section=${d.projects}></dcd-section-error>
-          <dcd-projects-table .projects=${d.projects.data ?? []} .alerts=${d.alerts.projects} .resources=${this.resources}
+          <dcd-projects-table .projects=${d.projects.data ?? []} .alerts=${d.alerts.projects}
+            .signals=${d.signals} .resources=${this.resources}
             .can=${d.can} tenant=${this.tenant} instance=${i.id}></dcd-projects-table>
         </wa-tab-panel>
         ${i.swarm

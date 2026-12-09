@@ -31,6 +31,10 @@ configuration is one YAML file, and everything else is either asked from doco-cd
 - **Container and host metrics** are not polled: `PrometheusMetrics` queries Prometheus when a page shows the charts.
   The server builds the PromQL (label values quoted with `PromQL.quote`, always narrowed to `prometheus.labels`) or
   takes it from a project's `doco-cd-dashboard.metric.*` labels (`CustomMetrics`); the browser only names a range.
+- **Signals.** After every refresh of an instance, `Signals` runs the signal providers over the new snapshot, its
+  alerts and the repositories' state, and keeps what needs attention ([Needs attention](signals.md)). Providers that
+  ask VictoriaLogs or Prometheus run at `signals.interval` and keep their result in between. Browsers are told only
+  when the signals changed; `TenantViews` narrows them to the tenant's projects.
 - **Git repositories** are probed with Git's smart HTTP protocol (reading the refs, no clone) for the health checks
   and the drift display.
 - **Live updates.** When a snapshot differs from the previous one, `LiveEvents` sends a small event ("instance
@@ -169,3 +173,71 @@ registerAnnotation('gauge', (a, compact) => html`<dcd-ann-gauge .annotation=${a}
 
 `compact` is set in tables such as the projects list: keep the element to one line there. A browser that does not
 know a kind yet (an old page still open during an upgrade) shows it as plain text.
+
+### Signal providers
+
+What the overview lists as [needing attention](signals.md) comes from signal providers: CDI beans implementing
+`SignalProvider`, found automatically and run in the order of their `@Priority` (highest first) after every refresh
+of an instance. Adding one needs no frontend code: the overview, the projects table, the project page and the MCP
+tool `attention` show every signal the same way.
+
+A provider gets a `SignalSource`:
+
+- the instance;
+- its last snapshot, with all projects, stacks, jobs and runs, not narrowed to a tenant;
+- its alerts;
+- the state of the configured Git repositories;
+- the time of the check.
+
+`visible(labels)` gives a container's labels without the masked ones.
+
+The provider returns `Found`: the signals, or an error when it could not check. Each `Signal` names its project (or
+none, for the instance or its host) and service, a severity (`CRITICAL`, `WARNING`, `INFO`), a title and a detail.
+Build it with `Signal.about(...)`.
+
+An example: a warning for containers that run an image with the `latest` tag.
+
+```java
+package io.github.stefanrichterhuber.dococd.dashboard.signals.providers;
+
+@Singleton
+@Priority(30)
+public class LatestTag implements SignalProvider {
+
+    @Override
+    public String id() {
+        return "latest-tag"; // for dashboard.signals.disabled and the doco-cd-dashboard.signals.disabled label
+    }
+
+    @Override
+    public Found signals(SignalSource s) {
+        List<Signal> result = new ArrayList<>();
+        for (ProjectRow p : s.projects()) {
+            for (ContainerRow c : p.containers()) {
+                if (c.image() != null && (c.image().endsWith(":latest") || !c.image().contains(":"))) {
+                    result.add(Signal.about(id(), Severity.WARNING, "Image without a version")
+                            .project(p.context(), p.name()).service(c.service())
+                            .detail(c.image()).subject(c.name()).build());
+                }
+            }
+        }
+        return Found.of(result);
+    }
+}
+```
+
+The provider can also say when it runs:
+
+- `periodic()`: it asks another system, so it runs at `signals.interval` rather than on every refresh.
+- `appliesTo(instance)`: it only concerns instances with, for example, a log store.
+
+What the framework (`Signals`) takes care of:
+
+- A provider that throws is skipped and keeps its last result. Its error, like a `Found` error, is shown as an info
+  signal of the instance.
+- Signals of services that switched the provider off (label `doco-cd-dashboard.signals.disabled`) are dropped.
+- The signals are sorted worst first. Browsers are told when they change.
+- Tenants see only the signals of their projects and stacks; those without a project only tenants without a limit.
+
+Providers return data, never HTML: the browser renders every value as text. Write a unit test next to the existing
+ones in `src/test/java/.../signals/providers/`. `SignalFixtures` builds snapshots and sources for the tests.

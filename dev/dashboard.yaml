@@ -17,6 +17,11 @@ dashboard:
       logs:
         url: http://localhost:${quarkus.wiremock.devservices.port}/alpha-logs
         host: alpha-host
+      # alerts, container and host metrics, and the checks projects declare
+      prometheus:
+        url: http://localhost:${quarkus.wiremock.devservices.port}/alpha-prometheus
+        labels:
+          host: alpha-host
       # Host for the links of published ports (the fake containers publish e.g. 8081)
       published-host: localhost
     beta:

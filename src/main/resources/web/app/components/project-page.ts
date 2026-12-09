@@ -6,11 +6,12 @@ import {
   applyShow, compareBy, labelChoices, labelSelect, labelTest, nextSort, offeredLabels, showSelect, sortHeader, sortSelect, store,
   stored, type ShowOption, type Sort,
 } from './list-controls';
-import { enc, query, type Annotation, type Container, type ProjectView } from '../api';
+import { enc, query, type Annotation, type Container, type ProjectView, type Signal } from '../api';
 import type { LiveEvent } from '../live';
 import { dateTime, sha } from '../format';
 import { deleteProject, projectAction } from './actions';
 import { alertsBadge } from './alerts-list';
+import { SEVERITY_VARIANT, worst } from './attention-list';
 import { openIssueDialog } from './issue-dialog';
 
 export class ProjectPage extends LiveElement<ProjectView> {
@@ -154,6 +155,18 @@ export class ProjectPage extends LiveElement<ProjectView> {
     return (c.annotations ?? []).filter((a) => a.labels?.includes(label));
   }
 
+  /** What needs attention in the project; alerts have their own card below. */
+  private attention(signals: Signal[] | undefined) {
+    const shown = (signals ?? []).filter((x) => x.provider !== 'alerts');
+    if (!shown.length) return nothing;
+    const s = worst(shown);
+    return html`<wa-callout variant=${SEVERITY_VARIANT[s]}>
+      <wa-icon slot="icon" name=${s === 'info' ? 'circle-info' : 'triangle-exclamation'}></wa-icon>
+      <strong>Needs attention</strong>
+      <dcd-attention flat .signals=${shown}></dcd-attention>
+    </wa-callout>`;
+  }
+
   render() {
     const d = this.data;
     if (!d) return this.error ? html`<wa-callout variant="danger">${this.error}</wa-callout>` : html`<wa-spinner></wa-spinner>`;
@@ -168,6 +181,7 @@ export class ProjectPage extends LiveElement<ProjectView> {
       </h1>
       ${d.error ? html`<wa-callout variant="warning">${d.error}</wa-callout>` : nothing}
       ${this.error ? html`<wa-callout variant="warning">Could not refresh: ${this.error}</wa-callout>` : nothing}
+      ${this.attention(d.signals)}
       ${d.can.operate
         ? html`<div class="toolbar">
             <wa-button size="s" @click=${() => this.act('start')}><wa-icon slot="start" name="play"></wa-icon>Start</wa-button>

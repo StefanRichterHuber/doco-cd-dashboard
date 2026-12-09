@@ -36,6 +36,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.doco.model.StackService;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.SyncWindowReport;
 import io.github.stefanrichterhuber.dococd.dashboard.metrics.MetricsScraper;
 import io.github.stefanrichterhuber.dococd.dashboard.prometheus.AlertsMonitor;
+import io.github.stefanrichterhuber.dococd.dashboard.signals.Signals;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.Connection.State;
 import io.github.stefanrichterhuber.dococd.dashboard.monitor.ProjectRow.ContainerRow;
 import io.quarkus.scheduler.Scheduled;
@@ -72,14 +73,16 @@ public class InstanceMonitor {
     private final MetricsScraper metrics;
     private final Annotations annotations;
     private final AlertsMonitor alerts;
+    private final Signals signals;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     /** Instance id to the time its stacks are asked for again (swarm: auto, after a "not a Swarm manager" answer). */
     private final Map<String, Instant> noSwarmUntil = new ConcurrentHashMap<>();
 
     @Inject
     public InstanceMonitor(Registry registry, DocoCdClients clients, SnapshotStore store, MetricsScraper metrics,
-            Annotations annotations, AlertsMonitor alerts) {
+            Annotations annotations, AlertsMonitor alerts, Signals signals) {
         this.alerts = alerts;
+        this.signals = signals;
         this.registry = registry;
         this.clients = clients;
         this.store = store;
@@ -133,6 +136,11 @@ public class InstanceMonitor {
                     previous.connection().version(), null, null);
             store.put(new InstanceSnapshot(def.id(), now, down, previous.swarm(), previous.runs(), previous.projects(),
                     previous.stacks(), previous.jobs(), previous.syncWindows()));
+        }
+        try {
+            signals.refresh(def, store.get(def.id()));
+        } catch (RuntimeException e) {
+            LOG.debugf(e, "Signals of %s failed", def.id());
         }
     }
 
