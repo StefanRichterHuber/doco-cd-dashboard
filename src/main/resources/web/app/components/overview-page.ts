@@ -16,7 +16,7 @@ export class OverviewPage extends LiveElement<Overview> {
       }
       @media (max-width: 1100px) {
         .two {
-          grid-template-columns: 1fr;
+          grid-template-columns: minmax(0, 1fr); /* not 1fr: a wide table must scroll, not widen the page */
         }
       }
       ul {

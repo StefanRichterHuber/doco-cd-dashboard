@@ -125,7 +125,6 @@ export class BarChart extends LitElement {
         padding: var(--wa-space-xs) var(--wa-space-s);
         font-size: var(--wa-font-size-s);
         white-space: nowrap;
-        transform: translate(-50%, -100%);
         z-index: 1;
       }
       .clickable rect.hit {
@@ -197,7 +196,7 @@ export class BarChart extends LitElement {
               ? svg`<text class="tick" x=${x + barW / 2} y=${HEIGHT - 6} text-anchor="middle">${c.label}</text>`
               : nothing}
             <rect class="hit" x=${PAD.left + i * step} y=${PAD.top} width=${step} height=${plotH} fill="transparent"
-              @mouseenter=${() => (this.hover = i)} @click=${() => this.columnClick(i)}></rect>`;
+              @pointerenter=${() => (this.hover = i)} @click=${() => this.columnClick(i)}></rect>`;
         })}
         ${this.markers.map((m) => {
           const x = PAD.left + m.position * step;
@@ -223,7 +222,10 @@ export class BarChart extends LitElement {
     const c = this.columns[i];
     const left = PAD.left + i * step + step / 2;
     const offset = this.series.length > 1 ? 28 : 0;
-    return html`<div class="tooltip" style="left:${left}px; top:${top + offset - 6}px">
+    // centered over the column, but kept inside the chart near its edges (narrow screens)
+    const shift = left < this.width / 4 ? '0' : left > (this.width * 3) / 4 ? '-100%' : '-50%';
+    return html`<div class="tooltip"
+      style="left:${left}px; top:${top + offset - 6}px; transform: translate(${shift}, -100%)">
       <strong>${c.title}</strong>
       ${this.series.map(
         (s) => html`<div class="row">

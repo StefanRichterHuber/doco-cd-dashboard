@@ -45,6 +45,16 @@ export class InstancePage extends LiveElement<InstanceView> {
   static styles = [
     shared,
     css`
+      /* phones: the tabs wrap onto a second line instead of scrolling sideways */
+      @media (max-width: 600px) {
+        wa-tab-group::part(tabs) {
+          flex-wrap: wrap;
+          min-width: 0;
+        }
+        wa-tab::part(base) {
+          padding: 0.6em 0.8em;
+        }
+      }
       .meta {
         display: flex;
         gap: var(--wa-space-l);

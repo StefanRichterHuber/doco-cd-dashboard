@@ -3,7 +3,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { projectBadge, projectHealthy, shared } from './shared';
 import type { Alert, Annotation, Can, LinkAnnotation, Project, Resources } from '../api';
 import {
-  applyShow, compareBy, labelChoices, labelSelect, labelTest, nextSort, offeredLabels, showSelect, sortHeader, store,
+  applyShow, compareBy, labelChoices, labelSelect, labelTest, nextSort, offeredLabels, showSelect, sortHeader, sortSelect, store,
   stored, type ShowOption, type Sort,
 } from './list-controls';
 import { alertsBadge } from './alerts-list';
@@ -51,8 +51,12 @@ export class ProjectsTable extends LitElement {
   }
 
   private setSort(key: string) {
-    this.sort = nextSort(this.sort, key);
-    store('projects.sort', this.sort);
+    this.sortBy(nextSort(this.sort, key));
+  }
+
+  private sortBy(sort: Sort) {
+    this.sort = sort;
+    store('projects.sort', sort);
   }
 
   private setShow(values: string[]) {
@@ -96,8 +100,8 @@ export class ProjectsTable extends LitElement {
   /** CPU and memory cells of a project; empty for projects of another context or without series. */
   private usage(p: Project) {
     const u = this.usageOf(p);
-    return html`<td class="right num">${u?.cpu != null ? percent(u.cpu) : ''}</td>
-      <td class="right num">${u?.memory != null ? bytes(u.memory) : ''}</td>`;
+    return html`<td class="right num inline" data-label="CPU">${u?.cpu != null ? percent(u.cpu) : ''}</td>
+      <td class="right num inline" data-label="Memory">${u?.memory != null ? bytes(u.memory) : ''}</td>`;
   }
 
   /** " · CPU 34 % · Memory 270 MB": the sum over the rows shown, when Prometheus has their containers. */
@@ -179,12 +183,16 @@ export class ProjectsTable extends LitElement {
         </wa-input>
         ${showSelect(SHOW, this.show, (v) => this.setShow(v))}
         ${labelSelect(choices, this.labels, (v) => this.setLabels(v))}
+        ${sortSelect([
+          ['name', 'Project'], ['status', 'Status'], ['repository', 'Repository'], ['revision', 'Revision'],
+          ['containers', 'Containers'], ...(usage ? [['cpu', 'CPU'], ['memory', 'Memory']] as [string, string][] : []),
+        ], this.sort, (s) => this.sortBy(s))}
         <span class="muted small">${narrowed ? `${rows.length} of ${this.projects.length}` : rows.length}
           ${this.projects.length === 1 ? 'project' : 'projects'}${this.totals(rows)}</span>
       </div>
       ${rows.length === 0
         ? html`<div class="empty">${narrowed ? 'No project matches the filter.' : 'No Compose projects.'}</div>`
-        : html`<div class="scroll"><table>
+        : html`<div class="scroll"><table class="cards">
             <thead><tr>
               ${th('Project', 'name')}
               ${th('Status', 'status', '', 'Sorted worst first: stopped, degraded, unknown, running, idle')}
@@ -200,19 +208,19 @@ export class ProjectsTable extends LitElement {
               ${rows.map((p) => {
                 const href = `t/${this.tenant}/i/${this.instance}/projects/${encodeURIComponent(p.name)}?context=${encodeURIComponent(p.context)}`;
                 return html`<tr>
-                  <td class="name"><a href=${href}>${p.name}</a>
+                  <td class="name grow lead"><a href=${href}>${p.name}</a>
                     ${p.deployment && p.deployment !== p.name ? html`<div class="muted small">${p.deployment}</div>` : nothing}</td>
-                  <td title=${p.status ? `docker compose: ${p.status}` : ''}><dcd-status variant=${projectBadge(p).variant} label=${projectBadge(p).label}></dcd-status>
+                  <td class="lead" title=${p.status ? `docker compose: ${p.status}` : ''}><dcd-status variant=${projectBadge(p).variant} label=${projectBadge(p).label}></dcd-status>
                     ${alertsBadge(this.alerts[p.name])}</td>
-                  ${multiContext ? html`<td>${p.context}</td>` : nothing}
-                  <td class="wrap">${this.repository(p)}
+                  ${multiContext ? html`<td data-label="Context">${p.context}</td>` : nothing}
+                  <td class="wrap full">${this.repository(p)}
                     ${p.reference ? html`<div class="muted small">${p.reference}</div>` : nothing}</td>
-                  <td class="mono" title=${p.revision ?? ''}>${this.revision(p)}</td>
-                  <td><dcd-annotations compact max="3" .annotations=${this.summary(p)}></dcd-annotations></td>
-                  <td class="right num">${p.containers.length}</td>
+                  <td class="mono inline" data-label="Revision" title=${p.revision ?? ''}>${this.revision(p)}</td>
+                  <td class="full"><dcd-annotations compact max="3" .annotations=${this.summary(p)}></dcd-annotations></td>
+                  <td class="right num inline" data-label="Containers">${p.containers.length}</td>
                   ${usage ? this.usage(p) : nothing}
                   ${this.can.operate
-                    ? html`<td class="right">
+                    ? html`<td class="right lead">
                         <wa-dropdown placement="bottom-end" @wa-select=${(e: CustomEvent) => this.act(p, e.detail.item.value)}>
                           <wa-button slot="trigger" size="s" appearance="plain" title="Actions">
                             <wa-icon name="ellipsis-vertical" label="Actions"></wa-icon>

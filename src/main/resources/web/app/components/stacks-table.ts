@@ -42,7 +42,7 @@ export class StacksTable extends LitElement {
                 </div>`
               : nothing}
           </div>
-          <div class="scroll"><table>
+          <div class="scroll"><table class="cards">
             <thead><tr><th>Service</th><th>Image</th><th>Mode</th><th class="right">Tasks</th><th>Update</th>
               ${this.can.operate ? html`<th class="right">Actions</th>` : nothing}</tr></thead>
             <tbody>
@@ -50,15 +50,15 @@ export class StacksTable extends LitElement {
                 const desired = s.desiredTasks ?? s.replicas;
                 const healthy = s.runningTasks == null || desired == null || s.runningTasks >= desired;
                 return html`<tr>
-                  <td>${s.name}</td>
-                  <td class="wrap mono">${s.image ?? '–'}</td>
-                  <td>${s.mode}</td>
-                  <td class="right">${s.runningTasks != null
+                  <td class="grow lead">${s.name}</td>
+                  <td class="wrap mono" data-label="Image">${s.image ?? '–'}</td>
+                  <td class="inline" data-label="Mode">${s.mode}</td>
+                  <td class="right lead">${s.runningTasks != null
                     ? html`<dcd-status variant=${healthy ? 'success' : 'warning'} label="${s.runningTasks} / ${desired ?? '?'}"></dcd-status>`
                     : html`<span class="num">${s.replicas ?? '–'}</span>`}</td>
-                  <td>${s.updateState ? html`<span title=${s.updateMessage ?? ''}>${s.updateState}</span>` : html`<span class="muted">–</span>`}</td>
+                  <td class="inline" data-label="Update">${s.updateState ? html`<span title=${s.updateMessage ?? ''}>${s.updateState}</span>` : html`<span class="muted">–</span>`}</td>
                   ${this.can.operate
-                    ? html`<td class="right"><div class="actions">
+                    ? html`<td class="right lead"><div class="actions">
                         ${s.mode === 'replicated'
                           ? html`<wa-button size="s" appearance="plain" title="Scale"
                               @click=${() => scaleService(this.tenant, this.instance, stack, s.name, s.replicas ?? 1)}>

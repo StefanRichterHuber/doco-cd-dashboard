@@ -21,28 +21,28 @@ export class ConnectionsPage extends LiveElement<Connections> {
       <p class="muted small">The same checks as the health endpoint /q/health/well, from the last background check.</p>
       <wa-card>
         <h2>doco-cd instances</h2>
-        <div class="scroll"><table>
+        <div class="scroll"><table class="cards">
           <thead><tr><th>Instance</th><th>State</th><th>Version</th><th class="right">Latency</th><th>Last success</th><th>Metrics</th><th>Alerts</th><th>Details</th></tr></thead>
           <tbody>
             ${d.instances.map(
               (i) => html`<tr>
-                <td><a href="t/${this.tenant}/i/${i.id}">${i.name}</a><div class="muted small wrap">${i.url}</div></td>
-                <td><dcd-status kind="state" value=${i.connection.state}></dcd-status></td>
-                <td>${i.connection.version ?? '–'}</td>
-                <td class="right num">${i.connection.latencyMs != null ? `${i.connection.latencyMs} ms` : '–'}</td>
-                <td class="nowrap">${dateTime(i.connection.lastSuccess)}</td>
-                <td>${i.connection.metricsUp == null
+                <td class="grow lead"><a href="t/${this.tenant}/i/${i.id}">${i.name}</a><div class="muted small wrap">${i.url}</div></td>
+                <td class="lead"><dcd-status kind="state" value=${i.connection.state}></dcd-status></td>
+                <td class="inline" data-label="Version">${i.connection.version ?? '–'}</td>
+                <td class="right num inline" data-label="Latency">${i.connection.latencyMs != null ? `${i.connection.latencyMs} ms` : '–'}</td>
+                <td class="nowrap" data-label="Last success">${dateTime(i.connection.lastSuccess)}</td>
+                <td data-label="Metrics">${i.connection.metricsUp == null
                   ? html`<span class="muted">not configured</span>`
                   : html`<dcd-status variant=${i.connection.metricsUp ? 'success' : 'danger'} label=${i.connection.metricsUp ? 'Up' : 'Down'}></dcd-status>
                       ${i.connection.metricsError ? html`<div class="muted small wrap">${i.connection.metricsError}</div>` : nothing}`}</td>
-                <td>${!i.prometheus
+                <td data-label="Alerts">${!i.prometheus
                   ? html`<span class="muted">not configured</span>`
                   : html`${i.prometheus.up == null
                         ? html`<dcd-status variant="neutral" label="Not checked"></dcd-status>`
                         : html`<dcd-status variant=${i.prometheus.up ? 'success' : 'danger'} label=${i.prometheus.up ? 'Up' : 'Down'}></dcd-status>`}
                       <div class="muted small wrap">${i.prometheus.url}</div>
                       ${i.prometheus.error ? html`<div class="muted small wrap">${i.prometheus.error}</div>` : nothing}`}</td>
-                <td class="small wrap">${i.connection.state !== 'UP' ? i.connection.message : html`<span class="muted">healthy</span>`}</td>
+                <td class="small wrap full">${i.connection.state !== 'UP' ? i.connection.message : html`<span class="muted">healthy</span>`}</td>
               </tr>`,
             )}
           </tbody>

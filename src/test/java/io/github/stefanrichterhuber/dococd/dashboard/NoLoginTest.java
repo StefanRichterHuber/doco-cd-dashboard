@@ -66,7 +66,7 @@ class NoLoginTest {
                 .body("tenants.role", is(List.of("operator", "operator")));
         given().get("/api/t/acme/i/alpha").then().statusCode(200).body("can.operate", is(true));
         given().get("/t/acme").then().statusCode(200)
-                .body(containsString("No login · everyone is operator"))
+                .body(containsString("No login<span class=\"long\"> · everyone is operator</span>"))
                 .body(not(containsString("href=\"logout\"")));
         // admin only: the Connections page
         given().get("/api/t/acme/connections").then().statusCode(403);

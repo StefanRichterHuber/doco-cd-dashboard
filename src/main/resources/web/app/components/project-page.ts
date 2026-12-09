@@ -3,7 +3,7 @@ import { css, html, nothing } from 'lit';
 import { LiveElement } from './live-element';
 import { containerBadge, containerHealthy, projectBadge, shared } from './shared';
 import {
-  applyShow, compareBy, labelChoices, labelSelect, labelTest, nextSort, offeredLabels, showSelect, sortHeader, store,
+  applyShow, compareBy, labelChoices, labelSelect, labelTest, nextSort, offeredLabels, showSelect, sortHeader, sortSelect, store,
   stored, type ShowOption, type Sort,
 } from './list-controls';
 import { enc, query, type Annotation, type Container, type ProjectView } from '../api';
@@ -34,8 +34,12 @@ export class ProjectPage extends LiveElement<ProjectView> {
   }
 
   private setSort(key: string) {
-    this.sort = nextSort(this.sort, key);
-    store('containers.sort', this.sort);
+    this.sortBy(nextSort(this.sort, key));
+  }
+
+  private sortBy(sort: Sort) {
+    this.sort = sort;
+    store('containers.sort', sort);
   }
 
   private setShow(values: string[]) {
@@ -86,11 +90,41 @@ export class ProjectPage extends LiveElement<ProjectView> {
       .labels td {
         padding: 2px var(--wa-space-s);
       }
+      /* long label names (com.docker.compose...) must not widen the table */
+      .labels td.mono {
+        overflow-wrap: anywhere;
+      }
       tr.has-annotations > td {
         border-bottom: none;
       }
       tr.annotations > td {
         padding-top: 0;
+      }
+      /* phones: the source facts in one column */
+      @media (max-width: 600px) {
+        dl {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 0;
+        }
+        dd {
+          margin-bottom: var(--wa-space-xs);
+        }
+      }
+      /* narrow screens: each container a block instead of a wide table row (table.cards, shared.ts) */
+      @media (max-width: 800px) {
+        /* a container spans several rows (annotations, labels): one line between containers, not between rows */
+        table.cards.containers > tbody > tr {
+          padding: 0;
+          border-bottom: none;
+        }
+        table.cards.containers > tbody > tr.container:not(:first-child) {
+          border-top: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+          margin-top: var(--wa-space-xs);
+          padding-top: var(--wa-space-xs);
+        }
+        .labels td {
+          padding-inline: 0 var(--wa-space-xs);
+        }
       }
     `,
   ];
@@ -216,22 +250,23 @@ export class ProjectPage extends LiveElement<ProjectView> {
     return html`<div class="toolbar">
         ${showSelect(CONTAINER_SHOW, this.show, (v) => this.setShow(v))}
         ${labelSelect(labelChoices(all.map((c) => [c.labels])), this.labels, (v) => this.setLabels(v))}
+        ${sortSelect([['service', 'Service'], ['state', 'State'], ['image', 'Image']], this.sort, (s) => this.sortBy(s))}
         <span class="muted small">${rows.length === all.length ? all.length : `${rows.length} of ${all.length}`}
           ${all.length === 1 ? 'container' : 'containers'}</span>
       </div>
       ${rows.length === 0
         ? html`<div class="empty">No container matches the filter.</div>`
-        : html`<div class="scroll"><table>
+        : html`<div class="scroll"><table class="cards containers">
               <thead><tr>${th('Service', 'service')}${th('State', 'state')}${th('Image', 'image')}<th>Status</th><th>Networks</th></tr></thead>
               <tbody>
                 ${rows.map(
-                  (c) => html`<tr class=${c.annotations?.length ? 'has-annotations' : ''}>
-                    <td><strong>${c.service ?? c.name}</strong>${c.job ? html` <span class="muted small">scheduled job</span>` : nothing}<div class="muted small">${c.name}</div></td>
+                  (c) => html`<tr class="container ${c.annotations?.length ? 'has-annotations' : ''}">
+                    <td class="grow"><strong>${c.service ?? c.name}</strong>${c.job ? html` <span class="muted small">scheduled job</span>` : nothing}<div class="muted small">${c.name}</div></td>
                     <td><dcd-status variant=${containerBadge(c).variant} label=${containerBadge(c).label}></dcd-status>
                       ${c.state === 'exited' && c.exitCode != null ? html`<div class="muted small">exit code ${c.exitCode}</div>` : nothing}</td>
-                    <td class="mono wrap">${c.image ?? '–'}</td>
-                    <td class="small">${c.status ?? ''}</td>
-                    <td class="small">${(c.networks ?? []).join(', ') || '–'}</td>
+                    <td class="mono wrap" data-label="Image">${c.image ?? '–'}</td>
+                    <td class="small" data-label="Status">${c.status ?? ''}</td>
+                    <td class="small" data-label="Networks">${(c.networks ?? []).join(', ') || '–'}</td>
                   </tr>
                   ${c.annotations?.length
                     ? html`<tr class="annotations"><td colspan="5">

@@ -1,6 +1,11 @@
 {#include layout}
 {#user}{page.me.user}{/user}
 {#title}{page.title} · {page.tenant.name} · doco-cd dashboard{/title}
+{#menu}
+<wa-button class="menu-toggle" size="s" appearance="plain" aria-controls="main-nav" aria-expanded="false" title="Menu">
+  <wa-icon name="bars" label="Menu"></wa-icon>
+</wa-button>
+{/menu}
 {#switcher}
 {#if page.me.tenants.size > 1}
 <wa-dropdown class="tenant-switcher">
@@ -14,7 +19,7 @@
 {/if}
 {/switcher}
 {#body}
-<nav class="sidebar" aria-label="Main">
+<nav class="sidebar" id="main-nav" aria-label="Main">
   <a href="t/{page.tenant.id}" {#if page.active == 'overview'}aria-current="page"{/if}><wa-icon name="gauge"></wa-icon> Overview</a>
   <a href="t/{page.tenant.id}/runs" {#if page.active == 'runs'}aria-current="page"{/if}><wa-icon name="clock-rotate-left"></wa-icon> Runs</a>
   {#if page.repos}
@@ -30,6 +35,7 @@
   {/if}
   <div class="nav-foot">Role: {page.tenant.role}</div>
 </nav>
+<div class="nav-backdrop"></div>
 <main class="content">
   <nav class="crumbs" aria-label="Breadcrumb">
     <a href="t/{page.tenant.id}">{page.tenant.name}</a>

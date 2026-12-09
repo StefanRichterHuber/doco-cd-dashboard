@@ -23,6 +23,7 @@
 <body>
   <div class="shell">
     <header class="topbar">
+      {#insert menu}{/insert}
       <a class="brand" href="">
         <wa-icon name="rocket"></wa-icon>
         <span>doco-cd dashboard</span>
@@ -32,10 +33,10 @@
       {#if noLogin}
       <wa-badge class="no-login" variant="warning" appearance="filled-outlined"
         title="Authentication is off (dashboard.auth.mode: none): everyone who can reach this dashboard is {anonymousRole}. Only use this on a network you trust.">
-        <wa-icon name="triangle-exclamation"></wa-icon> No login · everyone is {anonymousRole}
+        <wa-icon name="triangle-exclamation"></wa-icon> No login<span class="long"> · everyone is {anonymousRole}</span>
       </wa-badge>
       {#else}
-      <span class="user"><wa-icon name="user"></wa-icon> {#insert user}{/insert}</span>
+      <span class="user"><wa-icon name="user"></wa-icon> <span class="name">{#insert user}{/insert}</span></span>
       <wa-button size="s" appearance="plain" href="logout" title="Log out">
         <wa-icon name="right-from-bracket" label="Log out"></wa-icon>
       </wa-button>

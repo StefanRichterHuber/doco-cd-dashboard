@@ -156,7 +156,9 @@ body {
 
 .crumbs {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--wa-space-xs);
+  overflow-wrap: anywhere;
   font-size: var(--wa-font-size-s);
   color: var(--wa-color-text-quiet);
   margin-bottom: var(--wa-space-m);
@@ -182,18 +184,76 @@ body {
   color: inherit;
 }
 
+/* Burger button and backdrop of the navigation drawer: only on narrow screens */
+.menu-toggle,
+.nav-backdrop {
+  display: none;
+}
+
 @media (max-width: 800px) {
   .shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+  .topbar {
+    gap: var(--wa-space-s);
+    padding-inline: var(--wa-space-s);
+  }
+  .menu-toggle {
+    display: inline-flex;
+  }
+  /* the side navigation becomes a drawer under the top bar, opened by the burger button (main.ts) */
   .sidebar {
-    flex-direction: row;
-    flex-wrap: wrap;
-    border-right: none;
-    border-bottom: var(--wa-border-width-s) solid var(--wa-color-surface-border);
+    position: fixed;
+    top: var(--dcd-topbar-height, 3rem);
+    bottom: 0;
+    left: 0;
+    z-index: 9;
+    width: min(18rem, 85vw);
+    overflow-y: auto;
+    box-shadow: var(--wa-shadow-l);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform var(--wa-transition-normal) var(--wa-transition-easing),
+      visibility var(--wa-transition-normal);
   }
-  .sidebar .nav-group,
-  .sidebar .nav-foot {
+  .shell.nav-open .sidebar {
+    transform: none;
+    visibility: visible;
+  }
+  .sidebar a {
+    padding-block: var(--wa-space-xs);
+  }
+  .shell.nav-open .nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: var(--dcd-topbar-height, 3rem) 0 0 0;
+    z-index: 8;
+    background: rgb(0 0 0 / 0.35);
+  }
+  html:has(.shell.nav-open) {
+    overflow: hidden;
+  }
+  .content {
+    padding: var(--wa-space-m) var(--wa-space-s);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
+  }
+}
+
+@media (max-width: 600px) {
+  /* phones: the icons stand for brand and user; the badge's title keeps the full text */
+  .topbar .menu-toggle ~ .brand, /* the drawer has the way home */
+  .topbar .brand span,
+  .topbar .user .name,
+  .topbar .no-login .long {
     display: none;
+  }
+  .topbar .tenant-switcher,
+  .topbar .tenant-name {
+    min-width: 0;
   }
 }
