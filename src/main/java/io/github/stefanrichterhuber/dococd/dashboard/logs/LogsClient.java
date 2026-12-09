@@ -221,6 +221,71 @@ public class LogsClient {
         return result;
     }
 
+    /** Error or warning lines of one service of a project in a time window. */
+    public record LevelStat(String project, String service, String level, long count) {
+    }
+
+    /** Lines per project, service and level (error and warn only), or why they are unknown. */
+    public record LevelStats(List<LevelStat> stats, String error) {
+
+        static LevelStats failed(String error) {
+            return new LevelStats(List.of(), error);
+        }
+    }
+
+    /** The LogsQL that counts a host's error and warning lines per project, service and level. */
+    public static String levelStatsQuery(String host) {
+        return "host:=" + quote(host) + " level:in(\"error\", \"warn\") | stats by (project, service, level) count() hits";
+    }
+
+    /** The /select/logsql/stats_query request for {@link #levelStatsQuery} over [start, end). */
+    public static URI levelStatsUri(LogsDef logs, Instant start, Instant end) {
+        return URI.create(logs.url() + "/select/logsql/stats_query?query=" + enc(levelStatsQuery(logs.host()))
+                + "&start=" + enc(start.truncatedTo(ChronoUnit.SECONDS).toString()) + "&end="
+                + enc(end.truncatedTo(ChronoUnit.SECONDS).toString()));
+    }
+
+    /** Error and warning lines per project, service and level of the instance's host between start and end. */
+    public LevelStats levelStats(InstanceDef def, Instant start, Instant end) {
+        LogsDef logs = def.logs().orElseThrow();
+        try {
+            HttpRequest request = HttpRequest.newBuilder(levelStatsUri(logs, start, end)).timeout(def.timeout()).GET()
+                    .build();
+            HttpResponse<String> response = client(def).send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() != 200) {
+                return LevelStats.failed(
+                        "VictoriaLogs answered " + response.statusCode() + ": " + abbreviate(response.body()));
+            }
+            return new LevelStats(levelStats(json.readTree(response.body())), null);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return LevelStats.failed("interrupted");
+        } catch (Exception e) {
+            return LevelStats.failed("VictoriaLogs not reachable: " + DocoCdClients.rootMessage(e));
+        }
+    }
+
+    /** The counts of a stats_query answer (Prometheus instant vector: labels from by(...), value [time, "count"]). */
+    static List<LevelStat> levelStats(JsonNode answer) {
+        List<LevelStat> result = new ArrayList<>();
+        for (JsonNode r : answer.path("data").path("result")) {
+            JsonNode metric = r.path("metric");
+            long count;
+            try {
+                count = (long) Double.parseDouble(r.path("value").path(1).asString("0"));
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            String project = metric.path("project").asString("");
+            String level = metric.path("level").asString("");
+            if (count > 0 && !project.isEmpty() && ("error".equals(level) || "warn".equals(level))) {
+                String service = metric.path("service").asString("");
+                result.add(new LevelStat(project, service.isEmpty() ? null : service, level, count));
+            }
+        }
+        return result;
+    }
+
     private static String enc(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }

@@ -95,8 +95,59 @@ class ApiTest {
                 .body("instances.find { it.id == 'beta' }.swarm", is(true))
                 // unknown, not zero
                 .body("instances.find { it.id == 'beta' }.containsKey('projects')", is(false))
-                .body("failingJobs.job.name", hasItem("shop-web-backup-1"))
+                .body("containsKey('failingJobs')", is(false))
+                .body("containsKey('runs')", is(false))
+                .body("runTimes", hasSize(6))
                 .body("activeWindows.window.name", hasItem("night-maintenance"));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void theOverviewListsWhatNeedsAttentionWorstFirst() {
+        given().get("/api/t/acme").then().statusCode(200)
+                // shop-web's db fails its health check, docs-site is stopped
+                .body("signals.find { it.provider == 'container' && it.project == 'shop-web' }.title",
+                        is("Health check failing"))
+                .body("signals.find { it.provider == 'container' && it.project == 'shop-web' }.service", is("db"))
+                .body("signals.find { it.provider == 'container' && it.project == 'shop-web' }.severity",
+                        is("critical"))
+                .body("signals.find { it.provider == 'container' && it.project == 'docs-site' }.title", is("Stopped"))
+                // the backup job's last run failed: from doco-cd's job list, not the container
+                .body("signals.findAll { it.provider == 'jobs' }.service", is(List.of("backup")))
+                .body("signals.findAll { it.provider == 'container' && it.service == 'backup' }", empty())
+                // 12 error lines of shop-web's app; old-thing is no project doco-cd runs
+                .body("signals.find { it.provider == 'logs' }.service", is("app"))
+                .body("signals.find { it.provider == 'logs' }.detail",
+                        is("12 errors, 60 warnings in the last 15 minutes"))
+                .body("signals.findAll { it.provider == 'logs' }", hasSize(1))
+                // the check shop-web's db declares, and the one it declares wrong
+                .body("signals.find { it.title == 'Too many connections' }.detail", is("shop: 93 connections"))
+                .body("signals.find { it.title == 'Too many connections' }.severity", is("warning"))
+                .body("signals.find { it.title == 'Check misdeclared: Bad_Check' }.severity", is("info"))
+                // alerts: the firing host alert is critical and about no project
+                .body("signals.find { it.title == 'DiskAlmostFull' }.severity", is("critical"))
+                .body("signals.find { it.title == 'DiskAlmostFull' }.containsKey('project')", is(false))
+                .body("signals.find { it.title == 'LogCrash (pending)' }.severity", is("info"))
+                // beta's key lacks permissions
+                .body("signals.find { it.instance == 'beta' && it.provider == 'connection' }.severity", is("warning"))
+                .body("signals[0].severity", is("critical"))
+                .body("signals[-1].severity", is("info"))
+                .body("providers.findAll { it.instance == 'alpha' }.provider",
+                        is(List.of("connection", "container", "jobs", "alerts", "deploy", "logs", "checks")))
+                .body("providers.findAll { !it.ok }", empty())
+                .body("kpis.signalsCritical", is(2))
+                .body("kpis.jobsFailing", is(1));
+    }
+
+    @Test
+    @TestSecurity(user = "dev", roles = "acme-dev")
+    void projectsAndInstancesCarryTheirSignals() {
+        given().get("/api/t/acme/i/alpha/projects/shop-web").then().statusCode(200)
+                .body("signals.project", everyItem(is("shop-web")))
+                .body("signals.title", hasItem("Health check failing"));
+        given().get("/api/t/acme/i/alpha").then().statusCode(200)
+                .body("signals.title", hasItem("Stopped"))
+                .body("signals.instance", everyItem(is("alpha")));
     }
 
     @Test
@@ -220,7 +271,15 @@ class ApiTest {
                 .body("projects.data.name", is(java.util.List.of("shop-web")))
                 .body("jobs.data.name", is(java.util.List.of("shop-web-backup-1")))
                 .body("runs.data.repository", everyItem(is("localhost/git/acme/shop")))
-                .body("syncWindows.data.windows.name", hasItem("shop-freeze"));
+                .body("syncWindows.data.windows.name", hasItem("shop-freeze"))
+                // only shop-web's signals: no host alerts, no other projects, no declared checks
+                .body("signals.project", everyItem(is("shop-web")))
+                .body("signals.provider", not(hasItem("checks")))
+                .body("signals.title", hasItem("Health check failing"));
+        given().get("/api/t/shop-team").then().statusCode(200)
+                .body("signals.project", everyItem(is("shop-web")))
+                .body("signals.instance", everyItem(is("alpha")))
+                .body("providers.provider", not(hasItem("checks")));
         given().get("/api/t/shop-team/i/beta").then().statusCode(404);
         given().get("/api/t/shop-team/i/alpha/projects/docs-site").then().statusCode(404);
         given().get("/api/t/shop-team/i/alpha/projects/manual-tool").then().statusCode(404);

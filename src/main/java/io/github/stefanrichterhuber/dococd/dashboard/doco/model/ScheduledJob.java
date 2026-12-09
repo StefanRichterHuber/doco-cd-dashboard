@@ -16,4 +16,10 @@ public record ScheduledJob(String name, String context, String stack, String mod
         String executionMode, String notifyOn, String status, String repository, String scheduleError,
         List<String> stopServices, Long replicas, Boolean enabled, Boolean skipRunning, Boolean valid,
         OffsetDateTime lastRunAt, OffsetDateTime nextRunAt, OffsetDateTime labelNextRunAt, Run lastRun) {
+
+    /** Invalid, with a schedule error, or its last run failed. */
+    public boolean failing() {
+        return Boolean.FALSE.equals(valid) || scheduleError != null && !scheduleError.isBlank()
+                || lastRun != null && "failed".equals(lastRun.status());
+    }
 }

@@ -22,7 +22,7 @@ public class AlertsMonitor {
     /** Alerts of an instance as of checkedAt; error when Prometheus could not be asked (alerts are then empty). */
     public record State(List<Alert> alerts, String error, Instant checkedAt) {
 
-        static final State NONE = new State(List.of(), null, null);
+        public static final State NONE = new State(List.of(), null, null);
 
         boolean sameAs(State other) {
             return other != null && alerts.equals(other.alerts) && java.util.Objects.equals(error, other.error);

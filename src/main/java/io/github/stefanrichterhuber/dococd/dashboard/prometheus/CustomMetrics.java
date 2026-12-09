@@ -1,7 +1,6 @@
 package io.github.stefanrichterhuber.dococd.dashboard.prometheus;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -38,7 +37,7 @@ public final class CustomMetrics {
     public static final Set<String> UNITS = Set.of("count", "bytes", "bytes/s", "seconds", "percent", "ratio",
             "cores");
     private static final Set<String> FIELDS = Set.of("query", "title", "unit", "legend", "stack");
-    private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]*");
+    static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]*");
 
     /**
      * A declared metric; error is set when it cannot be shown (then query may be null). stack: its series add up to a
@@ -82,23 +81,8 @@ public final class CustomMetrics {
 
     /** The metrics declared in one service's labels. */
     static List<CustomMetric> parse(String service, Map<String, String> labels, Predicate<String> masked) {
-        Map<String, Map<String, String>> fields = new LinkedHashMap<>();
-        labels.forEach((name, value) -> {
-            if (name == null || !name.startsWith(PREFIX) || masked.test(name)) {
-                return;
-            }
-            String rest = name.substring(PREFIX.length());
-            int dot = rest.lastIndexOf('.');
-            String id = rest;
-            String field = "query";
-            if (dot > 0 && FIELDS.contains(rest.substring(dot + 1))) {
-                id = rest.substring(0, dot);
-                field = rest.substring(dot + 1);
-            }
-            fields.computeIfAbsent(id, k -> new LinkedHashMap<>()).putIfAbsent(field, value == null ? "" : value.strip());
-        });
         List<CustomMetric> result = new ArrayList<>();
-        fields.forEach((id, f) -> result.add(metric(id, service, f)));
+        LabelGroups.group(PREFIX, labels, FIELDS, masked).forEach((id, f) -> result.add(metric(id, service, f)));
         return result;
     }
 

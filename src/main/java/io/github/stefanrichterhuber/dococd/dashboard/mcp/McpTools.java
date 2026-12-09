@@ -63,11 +63,21 @@ public class McpTools {
     }
 
     @Tool(name = "tenant_overview", description = "A tenant's instances (doco-cd hosts) with their health and counts,"
-            + " key figures of the last 24 hours, recent runs (deployments), failing scheduled jobs and active sync"
-            + " windows.", annotations = @Annotations(readOnlyHint = true, destructiveHint = false,
+            + " key figures of the last 24 hours, what needs attention (see attention), when its runs started and"
+            + " active sync windows.", annotations = @Annotations(readOnlyHint = true, destructiveHint = false,
                     openWorldHint = false))
     Views.Overview tenantOverview(@ToolArg(description = TENANT, required = false) String tenant) {
         return call(() -> views.overview(viewer(tenant)));
+    }
+
+    @Tool(name = "attention", description = "What needs attention in a tenant, worst first: services that do not run"
+            + " or whose health check fails, failed scheduled jobs and deploys, firing alerts, errors in the logs,"
+            + " checks projects declare, and instances doco-cd cannot be reached on. Each signal names its instance,"
+            + " project (none: about the instance or its host) and service, with severity critical, warning or info."
+            + " providers tells which checks could run on which instance.", annotations = @Annotations(
+                    readOnlyHint = true, destructiveHint = false, openWorldHint = false))
+    Views.Attention attention(@ToolArg(description = TENANT, required = false) String tenant) {
+        return call(() -> views.attention(viewer(tenant)));
     }
 
     @Tool(name = "instance_overview", description = "Everything about one instance as the tenant sees it: its"

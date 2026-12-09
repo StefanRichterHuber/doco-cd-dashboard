@@ -59,8 +59,12 @@ import io.github.stefanrichterhuber.dococd.dashboard.web.Views.DeployTarget;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.InstanceRef;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.InstanceSummary;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.InstanceView;
-import io.github.stefanrichterhuber.dococd.dashboard.web.Views.JobRow;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Kpis;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Attention;
+import io.github.stefanrichterhuber.dococd.dashboard.web.Views.ProviderRow;
+import io.github.stefanrichterhuber.dococd.dashboard.signals.Signal;
+import io.github.stefanrichterhuber.dococd.dashboard.signals.Signal.Severity;
+import io.github.stefanrichterhuber.dococd.dashboard.signals.Signals;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.Deploy;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.LogHistogram;
 import io.github.stefanrichterhuber.dococd.dashboard.web.Views.LogPage;
@@ -90,8 +94,6 @@ import io.quarkus.security.identity.SecurityIdentity;
 @Singleton
 public class TenantViews {
 
-    private static final int OVERVIEW_RUNS = 15;
-
     private final Registry registry;
     private final TenantAccess access;
     private final SnapshotStore snapshots;
@@ -102,12 +104,14 @@ public class TenantViews {
     private final LogsClient logs;
     private final AlertsMonitor alerts;
     private final PrometheusMetrics prometheus;
+    private final Signals signals;
 
     @Inject
     public TenantViews(Registry registry, TenantAccess access, SnapshotStore snapshots, GitRepoProbe git,
             MetricsStore metrics, DocoCdClients clients, InstanceMonitor monitor, LogsClient logs,
-            AlertsMonitor alerts, PrometheusMetrics prometheus) {
+            AlertsMonitor alerts, PrometheusMetrics prometheus, Signals signals) {
         this.alerts = alerts;
+        this.signals = signals;
         this.prometheus = prometheus;
         this.registry = registry;
         this.access = access;
@@ -293,18 +297,13 @@ public class TenantViews {
                 s.fetchedAt() == null ? null : s.fetchedAt().toString(), hasProjects ? projects.size() : null,
                 hasProjects ? (int) projects.stream().filter(ProjectRow::healthy).count() : null,
                 s.stacks().data() == null ? null : stacks(t, s).size(), hasJobs ? jobs.size() : null,
-                hasJobs ? (int) jobs.stream().filter(TenantViews::jobFailing).count() : null, failed24h, last,
+                hasJobs ? (int) jobs.stream().filter(ScheduledJob::failing).count() : null, failed24h, last,
                 def.metricsUrl().isPresent(), def.prometheus().isPresent() && !t.restricted(),
                 def.prometheus().isPresent());
     }
 
     private static int zeroIfNull(Integer value) {
         return value == null ? 0 : value;
-    }
-
-    static boolean jobFailing(ScheduledJob j) {
-        return Boolean.FALSE.equals(j.valid()) || j.scheduleError() != null && !j.scheduleError().isBlank()
-                || j.lastRun() != null && "failed".equals(j.lastRun().status());
     }
 
     private static OffsetDateTime runTime(Run r) {
@@ -333,27 +332,68 @@ public class TenantViews {
         int failed = (int) lastDay.stream().filter(r -> "failed".equals(r.run().status())).count();
         int running = (int) runs.stream()
                 .filter(r -> "running".equals(r.run().status()) || "accepted".equals(r.run().status())).count();
-        List<JobRow> failingJobs = new ArrayList<>();
         List<WindowRow> activeWindows = new ArrayList<>();
         for (String id : t.instances()) {
             InstanceDef def = registry.instance(id).orElseThrow();
-            InstanceSnapshot s = snapshots.get(id);
-            jobs(t, s).stream().filter(TenantViews::jobFailing)
-                    .forEach(j -> failingJobs.add(new JobRow(id, def.name(), j)));
-            SyncWindowReport w = windows(t, s);
+            SyncWindowReport w = windows(t, snapshots.get(id));
             if (w != null) {
                 nonNull(w.windows()).stream().filter(x -> Boolean.TRUE.equals(x.active()))
                         .forEach(x -> activeWindows.add(new WindowRow(id, def.name(), x)));
             }
         }
+        Attention attention = attention(a);
         Kpis kpis = new Kpis(
                 (int) instances.stream().filter(i -> i.connection().state() == Connection.State.UP).count(),
                 instances.size(), instances.stream().mapToInt(i -> zeroIfNull(i.projectsHealthy())).sum(),
                 instances.stream().mapToInt(i -> zeroIfNull(i.projects())).sum(), lastDay.size(), succeeded, failed,
                 succeeded + failed == 0 ? null : (double) succeeded / (succeeded + failed), running,
-                failingJobs.size());
-        return new Overview(ref(a), can(a), instances, kpis, runs.stream().limit(OVERVIEW_RUNS).toList(), failingJobs,
+                instances.stream().mapToInt(i -> zeroIfNull(i.jobsFailing())).sum(),
+                (int) attention.signals().stream().filter(x -> x.severity() == Severity.CRITICAL).count(),
+                (int) attention.signals().stream().filter(x -> x.severity() == Severity.WARNING).count());
+        List<String> runTimes = runs.stream().map(r -> r.run().createdAt()).filter(Objects::nonNull)
+                .map(OffsetDateTime::toString).toList();
+        return new Overview(ref(a), can(a), instances, kpis, attention.signals(), attention.providers(), runTimes,
                 activeWindows);
+    }
+
+    /** What needs attention in the tenant: the signals of all its instances, worst first. */
+    public Attention attention(Access a) {
+        TenantDef t = a.tenant();
+        List<Signal> all = new ArrayList<>();
+        List<ProviderRow> providers = new ArrayList<>();
+        for (String id : t.instances()) {
+            InstanceDef def = registry.instance(id).orElseThrow();
+            all.addAll(signals(t, def, snapshots.get(id)));
+            signals.get(id).providers().stream().filter(p -> visibleProvider(t, p.provider()))
+                    .forEach(p -> providers.add(new ProviderRow(id, p.provider(), p.ok(), p.error(),
+                            p.checkedAt() == null ? null : p.checkedAt().toString())));
+        }
+        return new Attention(ref(a), all.stream().sorted(Signals.ORDER).toList(), providers);
+    }
+
+    /**
+     * The instance's signals the tenant may see: those of its shown projects and stacks, and those about the instance
+     * or its host only when it sees whole instances (as with alerts). Checks declared in labels can query anything in
+     * Prometheus, so like the metrics projects declare, they are not shown to limited tenants.
+     */
+    List<Signal> signals(TenantDef t, InstanceDef def, InstanceSnapshot s) {
+        List<Signal> all = signals.get(def.id()).signals();
+        if (all.isEmpty()) {
+            return all;
+        }
+        Set<String> projects = shownProjects(t, def, s).stream().map(p -> p.context() + "|" + p.name())
+                .collect(Collectors.toSet());
+        Set<String> stackNames = stacks(t, s).stream().map(StackService::stack).collect(Collectors.toSet());
+        return all.stream().filter(x -> visibleProvider(t, x.provider())).filter(x -> {
+            if (x.project() == null) {
+                return !t.restricted();
+            }
+            return x.stack() ? stackNames.contains(x.project()) : projects.contains(x.context() + "|" + x.project());
+        }).toList();
+    }
+
+    private static boolean visibleProvider(TenantDef t, String provider) {
+        return !t.restricted() || !"checks".equals(provider);
     }
 
     public Runs runs(Access a) {
@@ -377,7 +417,7 @@ public class TenantViews {
                 narrowed(s.stacks(), s.stacks().data() == null ? null : stacks(t, s)),
                 narrowed(s.jobs(), s.jobs().data() == null ? null : jobs(t, s)),
                 narrowed(s.syncWindows(), windows(t, s)), narrowed(s.runs(), s.runs().data() == null ? null : runs(t, s)),
-                alerts(t, def, s));
+                alerts(t, def, s), signals(t, def, s));
     }
 
     /** The instance's alerts the tenant may see; see {@link InstanceAlerts}. */
@@ -435,7 +475,8 @@ public class TenantViews {
                 logsAvailable(def, ctx),
                 new ProjectAlerts(all.configured(), all.error(), all.projects().getOrDefault(name, List.of())),
                 registry.repositoryNamed(row.repository()).flatMap(RepoDef::issues).isPresent(),
-                metricsInfo(t, def, row));
+                metricsInfo(t, def, row), signals(t, def, s).stream()
+                        .filter(x -> !x.stack() && name.equals(x.project()) && ctx.equals(x.context())).toList());
     }
 
     // ---- metrics from the instance's Prometheus connection ----

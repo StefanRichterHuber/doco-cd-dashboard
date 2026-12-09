@@ -237,12 +237,6 @@ export interface RunRow {
   run: Run;
 }
 
-export interface JobRow {
-  instance: string;
-  instanceName: string;
-  job: ScheduledJob;
-}
-
 export interface WindowRow {
   instance: string;
   instanceName: string;
@@ -260,6 +254,37 @@ export interface Kpis {
   successRate?: number;
   runningNow: number;
   jobsFailing: number;
+  signalsCritical: number;
+  signalsWarning: number;
+}
+
+export type Severity = 'critical' | 'warning' | 'info';
+
+/**
+ * Something that needs attention, found by a signal provider. project is missing for signals about the instance or
+ * its host; stack: project is a Swarm stack. key identifies it across refreshes.
+ */
+export interface Signal {
+  provider: string;
+  severity: Severity;
+  instance: string;
+  context?: string;
+  project?: string;
+  stack: boolean;
+  service?: string;
+  title: string;
+  detail?: string;
+  since?: string;
+  key: string;
+}
+
+/** Whether a signal provider could check an instance. */
+export interface ProviderRow {
+  instance: string;
+  provider: string;
+  ok: boolean;
+  error?: string;
+  checkedAt?: string;
 }
 
 export interface Overview {
@@ -267,8 +292,11 @@ export interface Overview {
   can: Can;
   instances: InstanceSummary[];
   kpis: Kpis;
-  runs: RunRow[];
-  failingJobs: JobRow[];
+  /** Worst first. */
+  signals: Signal[];
+  providers: ProviderRow[];
+  /** When the tenant's runs started, for the activity chart. */
+  runTimes: string[];
   activeWindows: WindowRow[];
 }
 
@@ -289,6 +317,7 @@ export interface InstanceView {
   syncWindows: Section<SyncWindowReport>;
   runs: Section<Run[]>;
   alerts: InstanceAlerts;
+  signals: Signal[];
 }
 
 /** A firing or pending alert of the instance's Prometheus; project and service come from its labels. */
@@ -332,6 +361,8 @@ export interface ProjectView {
   /** Whether the project's repository has issues configured. */
   issues: boolean;
   metrics: ProjectMetricsInfo;
+  /** What needs attention in the project. */
+  signals: Signal[];
 }
 
 /** containers: CPU, memory and network from cAdvisor; custom: ids of the metrics the project declares. */

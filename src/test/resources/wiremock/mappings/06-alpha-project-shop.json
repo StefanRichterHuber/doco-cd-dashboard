@@ -102,8 +102,8 @@
           "Project": "shop-web",
           "Service": "db",
           "State": "running",
-          "Status": "Up 2 days",
-          "Health": "",
+          "Status": "Up 2 days (unhealthy)",
+          "Health": "unhealthy",
           "ExitCode": 0,
           "Networks": [
             "shop-web_default"
@@ -120,7 +120,11 @@
             "com.docker.compose.service": "db",
             "doco-cd-dashboard.on-alert.LogErrorsSustained": "issue",
             "doco-cd-dashboard.metric.connections": "pg_stat_activity_count{datname=\"shop\"}",
-            "doco-cd-dashboard.metric.connections.unit": "count"
+            "doco-cd-dashboard.metric.connections.unit": "count",
+            "doco-cd-dashboard.check.connections": "pg_stat_activity_count{datname=\"shop\"} > 80",
+            "doco-cd-dashboard.check.connections.title": "Too many connections",
+            "doco-cd-dashboard.check.connections.detail": "{{datname}}: {{value}} connections",
+            "doco-cd-dashboard.check.Bad_Check": "up == 0"
           }
         },
         {

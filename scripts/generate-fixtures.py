@@ -132,12 +132,17 @@ mapping('alpha-project-shop', 'GET', urlPath='/alpha/v1/api/project/shop-web', r
          'traefik.http.services.shop.loadbalancer.server.port': '8080',
          # masked (name contains "token"): must not turn into a link
          'traefik.http.routers.token-preview.rule': 'Host(`hidden.example.com`)'})},
+    # its health check fails; it declares a check (docs/signals.md) that finds too many connections
     {'ID': 'c2', 'Name': 'shop-web-db-1', 'Image': 'postgres:17', 'Project': 'shop-web', 'Service': 'db', 'State': 'running',
-     'Status': 'Up 2 days', 'Health': '', 'ExitCode': 0, 'Networks': ['shop-web_default'],
+     'Status': 'Up 2 days (unhealthy)', 'Health': 'unhealthy', 'ExitCode': 0, 'Networks': ['shop-web_default'],
      'Labels': labels(SHOP, SHOP_SHA, 'shop-web', {'com.docker.compose.service': 'db',
                                                    'doco-cd-dashboard.on-alert.LogErrorsSustained': 'issue',
                                                    'doco-cd-dashboard.metric.connections': 'pg_stat_activity_count{datname="shop"}',
-                                                   'doco-cd-dashboard.metric.connections.unit': 'count'})},
+                                                   'doco-cd-dashboard.metric.connections.unit': 'count',
+                                                   'doco-cd-dashboard.check.connections': 'pg_stat_activity_count{datname="shop"} > 80',
+                                                   'doco-cd-dashboard.check.connections.title': 'Too many connections',
+                                                   'doco-cd-dashboard.check.connections.detail': '{{datname}}: {{value}} connections',
+                                                   'doco-cd-dashboard.check.Bad_Check': 'up == 0'})},
     # scheduled job container whose last run failed (see the shop-web-backup-1 job)
     {'ID': 'c5', 'Name': 'shop-web-backup-1', 'Image': 'postgres:17', 'Project': 'shop-web', 'Service': 'backup', 'State': 'exited',
      'Status': 'Exited (1) 1 hour ago', 'Health': '', 'ExitCode': 1, 'Networks': ['shop-web_default'],
@@ -444,5 +449,19 @@ mapping('prom-empty-range', 'GET', urlPath=QR, priority=9,
         json_body={'status': 'success', 'data': {'resultType': 'matrix', 'result': []}})
 mapping('prom-empty-instant', 'GET', urlPath=Q, priority=9,
         json_body={'status': 'success', 'data': {'resultType': 'vector', 'result': []}})
+
+# ---------------- signals (added last, so that the other mappings keep their numbers) ----------------
+# alpha's log store, error and warning lines per project and service: shop-web's app logs errors and many warnings, its db a few warnings; old-thing is no project doco-cd runs
+def stat(project, service, level, count):
+    return {'metric': {'__name__': 'hits', 'project': project, 'service': service, 'level': level},
+            'value': [1765000000, str(count)]}
+mapping('alpha-logs-stats', 'GET', urlPath='/alpha-logs/select/logsql/stats_query',
+        query={'query': {'contains': 'host:="alpha-host" level:in("error", "warn") | stats by (project, service, level)'}},
+        json_body={'status': 'success', 'data': {'resultType': 'vector', 'result': [
+            stat('shop-web', 'app', 'error', 12), stat('shop-web', 'app', 'warn', 60), stat('shop-web', 'db', 'warn', 3),
+            stat('old-thing', 'web', 'error', 5)]}})
+
+# The check shop-web's db declares: one series, so it fails
+prom('prom-check-connections', Q, r'pg_stat_activity_count\{datname="shop"\} > 80', 'vector', [({'datname': 'shop'}, 93)])
 
 print(n, 'mappings')

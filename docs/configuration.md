@@ -161,6 +161,11 @@ All keys are under `dashboard:`.
 | `.cooldown` / `.max-per-hour` | `30m` / `20` | The same reaction of a service at most once per cooldown; at most so many reactions per hour |
 | **`annotations`** | | |
 | `.disabled` | – | Ids of [annotation providers](annotations.md) to turn off |
+| **`signals`** | | What the overview lists as [needing attention](signals.md) |
+| `.disabled` | – | Ids of signal providers to turn off |
+| `.interval` | `1m` | How often the providers that ask VictoriaLogs or Prometheus (`logs`, `checks`) run |
+| `.logs.window` | `15m` | Error and warning lines are counted over this window |
+| `.logs.errors` / `.logs.errors-critical` / `.logs.warnings` | `1` / `100` / `50` | Lines in the window from which a service shows up as a warning, as critical, or (warnings) as info |
 | **`health`** | | |
 | `.dependencies-in-readiness` | `false` | Whether unreachable instances or repositories make `/q/health/ready` fail |
 | `.git-interval` / `.git-timeout` | `5m` / `10s` | How often and how long repositories are probed |

@@ -68,7 +68,7 @@ class McpToolsTest {
             List<String> names = page.tools().stream().map(t -> t.name()).toList();
             assertTrue(names.containsAll(List.of("whoami", "tenant_overview", "instance_overview", "project",
                     "project_logs", "project_metrics", "resources", "project_issues", "runs", "repositories",
-                    "stack")), names.toString());
+                    "stack", "attention")), names.toString());
             page.tools().forEach(t -> assertEquals(Boolean.TRUE, t.annotations().get().readOnlyHint(), t.name()));
         }).thenAssertResults();
     }
@@ -91,6 +91,11 @@ class McpToolsTest {
             assertEquals(2, page.getJsonArray("lines").size());
         });
         call("runs", Map.of(), runs -> assertFalse(runs.getJsonArray("runs").isEmpty()));
+        call("attention", Map.of(), attention -> {
+            JsonObject worst = attention.getJsonArray("signals").getJsonObject(0);
+            assertEquals("critical", worst.getString("severity"));
+            assertFalse(attention.getJsonArray("providers").isEmpty());
+        });
     }
 
     @Test

@@ -1,0 +1,23 @@
+{
+  "name": "prom-check-connections",
+  "priority": 4,
+  "request": {
+    "method": "GET",
+    "urlPath": "/alpha-prometheus/api/v1/query",
+    "queryParameters": {
+      "query": {
+        "matches": "pg_stat_activity_count\\{datname=\"shop\"\\} > 80"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\":\"success\",\"data\":{\"resultType\":\"vector\",\"result\":[{\"metric\":{\"datname\": \"shop\"},\"value\":[{{now offset='0 seconds' format='unix'}},\"93\"]}]}}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

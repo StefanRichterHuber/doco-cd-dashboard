@@ -63,7 +63,7 @@ export class RunsPage extends LiveElement<Runs> {
       </wa-card>
       <wa-card>
         <div class="header"><h2>Activity</h2><span class="muted small">filtered runs by weekday and hour</span></div>
-        <dcd-activity-heatmap .data=${heatmap(rows)} zone=${Intl.DateTimeFormat().resolvedOptions().timeZone}></dcd-activity-heatmap>
+        <dcd-activity-heatmap .data=${heatmap(rows.map((r) => r.run.created_at))} zone=${Intl.DateTimeFormat().resolvedOptions().timeZone}></dcd-activity-heatmap>
       </wa-card>
     </div>`;
   }

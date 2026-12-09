@@ -60,12 +60,12 @@ public record ProjectRow(String context, String name, String status, String conf
                     ports, annotations);
         }
 
-        boolean running() {
+        public boolean running() {
             return "running".equals(state);
         }
 
         /** A job that ran and exited with an error, or a job container that is dead or restarting. */
-        boolean jobFailed() {
+        public boolean jobFailed() {
             return "exited".equals(state) && exitCode != null && exitCode != 0 || "dead".equals(state)
                     || "restarting".equals(state);
         }

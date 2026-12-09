@@ -46,7 +46,8 @@ Every tool takes the tenant's id (`tenant`). Users who belong to a single tenant
 | Tool | What it returns |
 | --- | --- |
 | `whoami` | The user and their tenants, with the role in each |
-| `tenant_overview` | The tenant's instances with health and counts, key figures of 24 hours, recent runs, failing jobs, active sync windows |
+| `tenant_overview` | The tenant's instances with health and counts, key figures of 24 hours, what needs attention, the start times of its runs, active sync windows |
+| `attention` | What needs attention, worst first: unhealthy or stopped services, failed jobs and deploys, alerts, errors in the logs, declared checks (see [Needs attention](signals.md)); and which checks could run |
 | `instance_overview` | One instance: projects with containers and state, stacks, jobs, sync windows, runs, alerts |
 | `project` | One project: containers, labels, repository and revision, runs, alerts |
 | `project_logs` | Log lines of a window (`range`: 15m to 14d, `end`), filtered by service, level or text; 200 lines unless `limit` says otherwise (at most 2000) |

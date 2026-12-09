@@ -152,4 +152,30 @@ class LogsClientTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void levelStatsCountErrorsAndWarningsPerProjectAndService() {
+        assertEquals("host:=\"alpha \\\"x\\\"\" level:in(\"error\", \"warn\") | stats by (project, service, level) count() hits",
+                LogsClient.levelStatsQuery("alpha \"x\""));
+        URI uri = LogsClient.levelStatsUri(new LogsDef(URI.create("http://logs:9428"), "alpha-host"),
+                Instant.parse("2026-12-09T11:45:00.123Z"), Instant.parse("2026-12-09T12:00:00.456Z"));
+        assertTrue(uri.toString().startsWith("http://logs:9428/select/logsql/stats_query?query=host%3A%3D%22alpha-host%22"),
+                uri.toString());
+        assertTrue(uri.toString().endsWith("&start=2026-12-09T11%3A45%3A00Z&end=2026-12-09T12%3A00%3A00Z"),
+                uri.toString());
+    }
+
+    @Test
+    void levelStatsFromAStatsQueryAnswer() {
+        var answer = JsonMapper.builder().build().readTree("""
+                {"status":"success","data":{"resultType":"vector","result":[
+                  {"metric":{"__name__":"hits","project":"shop","service":"app","level":"error"},"value":[1765000000,"12"]},
+                  {"metric":{"__name__":"hits","project":"shop","level":"warn"},"value":[1765000000,"3"]},
+                  {"metric":{"__name__":"hits","project":"","service":"x","level":"error"},"value":[1765000000,"1"]},
+                  {"metric":{"__name__":"hits","project":"shop","service":"app","level":"info"},"value":[1765000000,"9"]},
+                  {"metric":{"__name__":"hits","project":"shop","service":"db","level":"error"},"value":[1765000000,"0"]}]}}
+                """);
+        assertEquals(List.of(new LogsClient.LevelStat("shop", "app", "error", 12),
+                new LogsClient.LevelStat("shop", null, "warn", 3)), LogsClient.levelStats(answer));
+    }
 }
