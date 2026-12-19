@@ -31,7 +31,7 @@
         <ngrok.version>4.0.1</ngrok.version>
         <wiremock-ext.version>2.0.0</wiremock-ext.version>
         <jacoco.version>0.8.16</jacoco.version>
-        <mcp-server.version>3.0.0.Alpha1</mcp-server.version>
+        <mcp-server.version>3.0.0.Beta1</mcp-server.version>
         <mvnpm.lit.version>3.3.3</mvnpm.lit.version>
         <mvnpm.webawesome.version>3.15.0</mvnpm.webawesome.version>
     </properties>
