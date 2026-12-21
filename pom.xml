@@ -33,7 +33,7 @@
         <jacoco.version>0.8.16</jacoco.version>
         <mcp-server.version>3.0.0.Alpha1</mcp-server.version>
         <mvnpm.lit.version>3.3.3</mvnpm.lit.version>
-        <mvnpm.webawesome.version>3.15.0</mvnpm.webawesome.version>
+        <mvnpm.webawesome.version>3.16.0</mvnpm.webawesome.version>
     </properties>
 
     <dependencyManagement>
