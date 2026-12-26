@@ -49,6 +49,8 @@ dashboard:
       published-host: docker-1.example.com
       # Optional: overrides hide-unmanaged-projects for this instance
       # hide-unmanaged-projects: false
+      # Optional: projects and services stopped for good, not a problem (docs/signals.md, "Retired services")
+      # retired: [old-wiki, traefik/authelia]
     staging:
       name: Staging (Swarm)
       url: https://cd.staging.example.com
@@ -79,6 +81,11 @@ dashboard:
       auth:
         username: x-access-token  # GitHub: x-access-token, GitLab: oauth2, Gitea/Forgejo: any user name
         token: ${SHOP_GIT_TOKEN}  # or token-file: /run/secrets/shop-git-token
+      # Optional: the file that lists all projects of this repository. Stopped projects it no longer lists show as
+      # retired (docs/signals.md, "Retired services"). Read with the token above.
+      # deploy-config:
+      #   path: .doco-cd.yml
+      #   type: gitea                     # as for issues
       # Optional: open issues here, by hand or on alerts (docs/reactions.md). A token that may write issues.
       issues:
         type: gitea                       # gitea (also Forgejo), github, gitlab; found for github.com, gitlab.com

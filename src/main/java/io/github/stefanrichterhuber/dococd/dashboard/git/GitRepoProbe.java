@@ -45,13 +45,15 @@ public class GitRepoProbe {
 
     private final Registry registry;
     private final LiveEvents events;
+    private final DeployConfigs deployConfigs;
     private final Duration timeout;
     private final HttpClient client;
     private final Map<String, RepoStatus> statuses = new ConcurrentHashMap<>();
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
     @Inject
-    public GitRepoProbe(Registry registry, LiveEvents events, DashboardConfig config) {
+    public GitRepoProbe(Registry registry, LiveEvents events, DashboardConfig config, DeployConfigs deployConfigs) {
+        this.deployConfigs = deployConfigs;
         this.registry = registry;
         this.events = events;
         this.timeout = config.health().gitTimeout();
@@ -88,6 +90,7 @@ public class GitRepoProbe {
         RepoStatus previous = status(repo.id());
         RepoStatus status = probe(repo, previous.lastSuccess());
         statuses.put(repo.id(), status);
+        deployConfigs.refresh(repo, status);
         events.publish("repository", repo.id());
         return status;
     }
