@@ -39,8 +39,8 @@ public class DeploySignals implements SignalProvider {
     public Found signals(SignalSource s) {
         List<Signal> result = new ArrayList<>();
         for (ProjectRow p : s.projects()) {
-            if (!p.managed()) {
-                continue;
+            if (!p.managed() || p.allRetired()) {
+                continue; // nobody deploys a retired project any more
             }
             Run run = newest(s.runs(), p.name(), p.context());
             if (run != null && "failed".equals(run.status())) {

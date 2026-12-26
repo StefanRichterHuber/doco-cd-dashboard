@@ -43,7 +43,17 @@ public class Registry {
     public record InstanceDef(String id, String name, URI url, String apiKey, Optional<URI> metricsUrl,
             Optional<LogsDef> logs, List<String> contexts, SwarmMode swarm, Duration timeout, Duration actionTimeout, boolean tlsInsecure,
             Optional<Path> trustStore, Optional<String> trustStorePassword, Optional<String> publishedHost,
-            Optional<PrometheusDef> prometheus, boolean hideUnmanagedProjects) {
+            Optional<PrometheusDef> prometheus, boolean hideUnmanagedProjects, List<String> retired) {
+
+        /** An instance without a list of retired projects. */
+        public InstanceDef(String id, String name, URI url, String apiKey, Optional<URI> metricsUrl,
+                Optional<LogsDef> logs, List<String> contexts, SwarmMode swarm, Duration timeout,
+                Duration actionTimeout, boolean tlsInsecure, Optional<Path> trustStore,
+                Optional<String> trustStorePassword, Optional<String> publishedHost,
+                Optional<PrometheusDef> prometheus, boolean hideUnmanagedProjects) {
+            this(id, name, url, apiKey, metricsUrl, logs, contexts, swarm, timeout, actionTimeout, tlsInsecure,
+                    trustStore, trustStorePassword, publishedHost, prometheus, hideUnmanagedProjects, List.of());
+        }
 
         /** An instance that shows the projects doco-cd did not deploy. */
         public InstanceDef(String id, String name, URI url, String apiKey, Optional<URI> metricsUrl,
@@ -88,7 +98,15 @@ public class Registry {
 
     public record RepoDef(String id, String name, String url, String repoName, Optional<String> reference,
             List<String> instances, String username, Optional<String> token, boolean allowInsecure,
-            Optional<IssuesDef> issues) {
+            Optional<IssuesDef> issues, Optional<DeployConfigDef> deployConfig) {
+
+        /** A repository whose deploy config the dashboard does not read. */
+        public RepoDef(String id, String name, String url, String repoName, Optional<String> reference,
+                List<String> instances, String username, Optional<String> token, boolean allowInsecure,
+                Optional<IssuesDef> issues) {
+            this(id, name, url, repoName, reference, instances, username, token, allowInsecure, issues,
+                    Optional.empty());
+        }
 
         /** A repository the dashboard opens no issues in. */
         public RepoDef(String id, String name, String url, String repoName, Optional<String> reference,
@@ -105,6 +123,10 @@ public class Registry {
         public String toString() {
             return "RepoDef[" + id + ", " + displayUrl() + "]";
         }
+    }
+
+    /** Where to read a repository's deploy config: the host's API base, the repository's path on it, and the file. */
+    public record DeployConfigDef(IssueHost host, URI apiUrl, String repository, String path) {
     }
 
     /**
@@ -226,7 +248,8 @@ public class Registry {
             result.put(id, instance(id, i.name().orElse(id), where, i.url(), i.apiKey(), i.apiKeyFile(),
                     i.metricsUrl(), logs, prometheus, i.publishedHost(), i.contexts(), i.swarm(), i.timeout(),
                     i.actionTimeout(), i.tls().insecure(), i.tls().trustStore(), i.tls().trustStorePassword(),
-                    i.hideUnmanagedProjects().orElse(config.hideUnmanagedProjects()), problems));
+                    i.hideUnmanagedProjects().orElse(config.hideUnmanagedProjects()), i.retired().orElse(List.of()),
+                    problems));
         });
         DashboardConfig.DocoCd env = config.docoCd();
         if (env.url().isPresent()) {
@@ -250,7 +273,7 @@ public class Registry {
                 result.put(ENV_INSTANCE, instance(ENV_INSTANCE, ENV_INSTANCE, where, env.url().get(), env.apiKey(),
                         Optional.empty(), env.metricsUrl(), logs, prometheus, env.publishedHost(), List.of("default"),
                         SwarmMode.AUTO, Duration.ofSeconds(10), Duration.ofSeconds(120), false, Optional.empty(),
-                        Optional.empty(), config.hideUnmanagedProjects(), problems));
+                        Optional.empty(), config.hideUnmanagedProjects(), List.of(), problems));
             }
         } else if (env.apiKey().isPresent()) {
             problems.add("DOCO_CD_API_KEY is set, but DOCO_CD_URL is not");
@@ -264,6 +287,9 @@ public class Registry {
     private record PrometheusSpec(String url, Map<String, String> labels, String projectLabel,
             String serviceLabel) {
     }
+
+    /** An entry of instances.&lt;id&gt;.retired: a project, or one of its services. */
+    private static final Pattern RETIRED = Pattern.compile("[^/\\s]+(/[^/\\s]+)?");
 
     /** A Prometheus label name. */
     private static final Pattern LABEL_NAME = Pattern.compile("[a-zA-Z_][a-zA-Z0-9_]*");
@@ -290,7 +316,7 @@ public class Registry {
             Optional<String> apiKey, Optional<Path> apiKeyFile, Optional<String> metricsUrl, Optional<LogsSpec> logsSpec,
             Optional<PrometheusSpec> prometheusSpec, Optional<String> publishedHostValue, List<String> contexts, SwarmMode swarm, Duration timeout,
             Duration actionTimeout, boolean insecure, Optional<Path> trustStore, Optional<String> trustStorePassword,
-            boolean hideUnmanagedProjects, List<String> problems) {
+            boolean hideUnmanagedProjects, List<String> retiredValue, List<String> problems) {
         URI url = httpUrl(urlValue, where + ".url", problems);
         Optional<URI> metrics = metricsUrl.map(m -> httpUrl(m, where + ".metrics-url", problems));
         Optional<LogsDef> logs = logsSpec.map(l -> {
@@ -326,9 +352,12 @@ public class Registry {
         Optional<String> publishedHost = publishedHostValue.map(String::strip);
         publishedHost.filter(h -> !HOST.matcher(h).matches()).ifPresent(h -> problems
                 .add(where + ".published-host must be a host name or IP address (no scheme, port or path): " + h));
+        List<String> retired = retiredValue.stream().map(String::strip).toList();
+        retired.stream().filter(x -> !RETIRED.matcher(x).matches()).forEach(x -> problems
+                .add(where + ".retired: '" + x + "' must be a project or project/service"));
         return new InstanceDef(id, name, url, key, metrics, logs, List.copyOf(contexts), swarm, timeout, actionTimeout,
                 insecure, trustStore, trustStorePassword, publishedHost.or(() -> defaultPublishedHost(url)), prometheus,
-                hideUnmanagedProjects);
+                hideUnmanagedProjects, retired);
     }
 
     private Map<String, RepoDef> loadRepositories(DashboardConfig config, List<String> problems) {
@@ -348,9 +377,12 @@ public class Registry {
             repoInstances.stream().filter(i -> !instances.containsKey(i))
                     .forEach(i -> problems.add(where + ".instances: unknown instance '" + i + "'"));
             Optional<IssuesDef> issues = r.issues().map(i -> issues(i, url, where, auth.allowInsecure(), problems));
+            Optional<DeployConfigDef> deployConfig = r.deployConfig()
+                    .map(d -> deployConfig(d, url, where, token, auth.allowInsecure(), problems));
             result.put(id, new RepoDef(id, r.name().orElse(id), url, RepoUrls.normalize(url), r.reference(),
                     List.copyOf(repoInstances), auth.username(),
-                    Optional.ofNullable(token).filter(t -> !t.isEmpty()), auth.allowInsecure(), issues));
+                    Optional.ofNullable(token).filter(t -> !t.isEmpty()), auth.allowInsecure(), issues,
+                    deployConfig));
         });
         return result;
     }
@@ -363,18 +395,57 @@ public class Registry {
         if (token == null || token.isBlank()) {
             problems.add(w + ": token or token-file is required (a token that may write issues)");
         }
-        String host = RepoUrls.host(cloneUrl);
-        boolean githubCom = host.equalsIgnoreCase("github.com") || host.equalsIgnoreCase("www.github.com");
-        IssueHost type = i.type().orElse(githubCom ? IssueHost.GITHUB
-                : host.equalsIgnoreCase("gitlab.com") ? IssueHost.GITLAB : null);
-        if (type == null) {
-            problems.add(w + ".type is required for " + host + ": gitea, github or gitlab");
-            type = IssueHost.GITEA;
-        }
+        HostApi api = hostApi(i.type(), i.apiUrl(), cloneUrl, w, problems);
+        IssueHost type = api.type();
+        URI apiUrl = api.url();
         String path = i.path().map(String::strip).orElse(RepoUrls.path(cloneUrl)).replaceAll("^/+|/+$", "");
         if (path.isEmpty() || (type != IssueHost.GITLAB && path.split("/").length != 2)) {
             problems.add(w + ".path must be owner/name" + (type == IssueHost.GITLAB ? " (or group/.../name)" : "")
                     + ": '" + path + "'");
+        }
+        if (apiUrl != null && "http".equalsIgnoreCase(apiUrl.getScheme()) && !allowInsecure) {
+            problems.add(w + ": refusing to send the issue token over plain HTTP (set auth.allow-insecure: true)");
+        }
+        return new IssuesDef(type, apiUrl, path, token, Map.copyOf(i.byType()));
+    }
+
+    /** Where the deploy config is read; the repository's path on the host comes from the clone URL. */
+    static DeployConfigDef deployConfig(DashboardConfig.DeployConfigFile d, String cloneUrl, String where,
+            String token, boolean allowInsecure, List<String> problems) {
+        String w = where + ".deploy-config";
+        if (RepoUrls.isSsh(cloneUrl)) {
+            problems.add(w + " needs an HTTPS clone URL: repositories with an SSH URL are not read");
+        }
+        HostApi api = hostApi(d.type(), d.apiUrl(), cloneUrl, w, problems);
+        if (api.url() != null && "http".equalsIgnoreCase(api.url().getScheme()) && token != null && !token.isEmpty()
+                && !allowInsecure) {
+            problems.add(w + ": refusing to send the token over plain HTTP (set auth.allow-insecure: true)");
+        }
+        String file = d.path().strip().replaceAll("^/+", "");
+        if (file.isEmpty()) {
+            problems.add(w + ".path must name a file in the repository, e.g. .doco-cd.yml");
+        }
+        String repository = RepoUrls.path(cloneUrl);
+        if (api.type() != IssueHost.GITLAB) {
+            // owner/name, also when the host serves Git below a path
+            repository = repository.replaceFirst("^.*/(?=[^/]+/[^/]+$)", "");
+        }
+        return new DeployConfigDef(api.type(), api.url(), repository, file);
+    }
+
+    private record HostApi(IssueHost type, URI url) {
+    }
+
+    /** The kind of Git host and the base URL of its API, from the clone URL unless given. */
+    private static HostApi hostApi(Optional<IssueHost> givenType, Optional<String> givenUrl, String cloneUrl,
+            String where, List<String> problems) {
+        String host = RepoUrls.host(cloneUrl);
+        boolean githubCom = host.equalsIgnoreCase("github.com") || host.equalsIgnoreCase("www.github.com");
+        IssueHost type = givenType.orElse(githubCom ? IssueHost.GITHUB
+                : host.equalsIgnoreCase("gitlab.com") ? IssueHost.GITLAB : null);
+        if (type == null) {
+            problems.add(where + ".type is required for " + host + ": gitea, github or gitlab");
+            type = IssueHost.GITEA;
         }
         String base = "https://" + host;
         String derived = switch (type) {
@@ -382,11 +453,7 @@ public class Registry {
             case GITLAB -> base + "/api/v4";
             case GITEA -> base + "/api/v1";
         };
-        URI apiUrl = httpUrl(i.apiUrl().map(String::strip).orElse(derived), w + ".api-url", problems);
-        if (apiUrl != null && "http".equalsIgnoreCase(apiUrl.getScheme()) && !allowInsecure) {
-            problems.add(w + ": refusing to send the issue token over plain HTTP (set auth.allow-insecure: true)");
-        }
-        return new IssuesDef(type, apiUrl, path, token, Map.copyOf(i.byType()));
+        return new HostApi(type, httpUrl(givenUrl.map(String::strip).orElse(derived), where + ".api-url", problems));
     }
 
     private Map<String, TenantDef> loadTenants(DashboardConfig config, boolean noLogin, List<String> problems) {

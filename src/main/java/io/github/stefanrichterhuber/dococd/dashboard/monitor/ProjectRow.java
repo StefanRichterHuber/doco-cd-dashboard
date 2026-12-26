@@ -17,6 +17,8 @@ import io.github.stefanrichterhuber.dococd.dashboard.doco.model.PortBinding;
  * (label cd.doco.job.enabled=true) are expected to be stopped between runs, so they only count when their last run
  * failed (non-zero exit code).
  * <p>
+ * Services that were stopped for good (see {@link Retirement}) are counted in retired and not in services.
+ * <p>
  * annotations: what the annotation providers found that concerns the whole project (e.g. its repository and commit);
  * those of single containers are on the containers.
  */
@@ -24,7 +26,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.doco.model.PortBinding;
 public record ProjectRow(String context, String name, String status, String configFiles, String reason,
         String repository, String revision, String reference, String deployment, String deployedAt,
         List<ContainerRow> containers, State state, int services, int servicesRunning, int jobs, int jobsFailed,
-        List<Annotation> annotations) {
+        int retired, List<Annotation> annotations) {
 
     public enum State {
         /** All services run (and are not unhealthy); no job failed. */
@@ -35,6 +37,8 @@ public record ProjectRow(String context, String name, String status, String conf
         DEGRADED,
         /** No service runs. */
         STOPPED,
+        /** All services were stopped for good, see {@link Retirement}; no job failed. */
+        RETIRED,
         /** No containers to judge by. */
         UNKNOWN
     }
@@ -42,22 +46,41 @@ public record ProjectRow(String context, String name, String status, String conf
     /**
      * job: a doco-cd scheduled job container; it is meant to exit between runs. ports: the published ports.
      * annotations: links, badges and the like the annotation providers found on this container.
+     * retired: why the stopped container counts as retired ({@link Retirement}), or null.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ContainerRow(String id, String name, String service, String image, String state, String status,
             String health, Integer exitCode, List<String> networks, Map<String, String> labels, boolean job,
-            List<PortBinding> ports, List<Annotation> annotations) {
+            List<PortBinding> ports, List<Annotation> annotations, String retired) {
+
+        /** A container that is not retired. */
+        public ContainerRow(String id, String name, String service, String image, String state, String status,
+                String health, Integer exitCode, List<String> networks, Map<String, String> labels, boolean job,
+                List<PortBinding> ports, List<Annotation> annotations) {
+            this(id, name, service, image, state, status, health, exitCode, networks, labels, job, ports, annotations,
+                    null);
+        }
+
+        public ContainerRow withRetired(String retired) {
+            return new ContainerRow(id, name, service, image, state, status, health, exitCode, networks, labels, job,
+                    ports, annotations, retired);
+        }
 
         public ContainerRow withAnnotations(List<Annotation> annotations) {
             return new ContainerRow(id, name, service, image, state, status, health, exitCode, networks, labels, job,
-                    ports, annotations);
+                    ports, annotations, retired);
         }
 
         /** The same container without the age in Docker's status text: "Up 35 minutes (healthy)" is "Up (healthy)". */
         ContainerRow withoutAge() {
             String timeless = status == null ? null : AGE.matcher(status).replaceAll("").replaceAll("\\s+", " ").strip();
             return new ContainerRow(id, name, service, image, state, timeless, health, exitCode, networks, labels, job,
-                    ports, annotations);
+                    ports, annotations, retired);
+        }
+
+        /** Stopped or never started, as opposed to running, restarting, paused or dead. */
+        public boolean stopped() {
+            return "exited".equals(state) || "created".equals(state);
         }
 
         public boolean running() {
@@ -82,23 +105,24 @@ public record ProjectRow(String context, String name, String status, String conf
     ProjectRow withoutAge() {
         return new ProjectRow(context, name, status, configFiles, reason, repository, revision, reference, deployment,
                 deployedAt, containers == null ? null : containers.stream().map(ContainerRow::withoutAge).toList(),
-                state, services, servicesRunning, jobs, jobsFailed, annotations);
+                state, services, servicesRunning, jobs, jobsFailed, retired, annotations);
     }
 
     /** A row whose state and counts are derived from its containers. */
     public static ProjectRow of(String context, String name, String status, String configFiles, String reason,
             String repository, String revision, String reference, String deployment, String deployedAt,
             List<ContainerRow> containers) {
-        List<ContainerRow> services = containers.stream().filter(c -> !c.job()).toList();
+        List<ContainerRow> services = containers.stream().filter(c -> !c.job() && c.retired() == null).toList();
         List<ContainerRow> jobs = containers.stream().filter(ContainerRow::job).toList();
         int running = (int) services.stream().filter(ContainerRow::running).count();
         boolean unhealthy = services.stream().anyMatch(c -> "unhealthy".equals(c.health()));
         int jobsFailed = (int) jobs.stream().filter(ContainerRow::jobFailed).count();
+        int retired = (int) containers.stream().filter(c -> c.retired() != null).count();
         State state;
         if (containers.isEmpty()) {
             state = State.UNKNOWN;
         } else if (services.isEmpty()) {
-            state = jobsFailed > 0 ? State.DEGRADED : State.IDLE;
+            state = jobsFailed > 0 ? State.DEGRADED : retired > 0 ? State.RETIRED : State.IDLE;
         } else if (running == 0) {
             state = State.STOPPED;
         } else if (running < services.size() || unhealthy || jobsFailed > 0) {
@@ -107,13 +131,25 @@ public record ProjectRow(String context, String name, String status, String conf
             state = State.RUNNING;
         }
         return new ProjectRow(context, name, status, configFiles, reason, repository, revision, reference, deployment,
-                deployedAt, containers, state, services.size(), running, jobs.size(), jobsFailed, List.of());
+                deployedAt, containers, state, services.size(), running, jobs.size(), jobsFailed, retired,
+                List.of());
+    }
+
+    /** The same project with other containers (e.g. some marked as retired); state and counts follow from them. */
+    ProjectRow withContainers(List<ContainerRow> containers) {
+        return of(context, name, status, configFiles, reason, repository, revision, reference, deployment, deployedAt,
+                containers).withAnnotations(containers, annotations);
     }
 
     /** The same project with annotated containers and the project-wide annotations. */
     public ProjectRow withAnnotations(List<ContainerRow> containers, List<Annotation> annotations) {
         return new ProjectRow(context, name, status, configFiles, reason, repository, revision, reference, deployment,
-                deployedAt, containers, state, services, servicesRunning, jobs, jobsFailed, annotations);
+                deployedAt, containers, state, services, servicesRunning, jobs, jobsFailed, retired, annotations);
+    }
+
+    /** Whether the project has services and all of them are retired. */
+    public boolean allRetired() {
+        return retired > 0 && services == 0;
     }
 
     public boolean managed() {
@@ -135,8 +171,8 @@ public record ProjectRow(String context, String name, String status, String conf
                 .anyMatch(l -> "true".equalsIgnoreCase(l.getOrDefault(LABEL_HIDDEN, "").strip()));
     }
 
-    /** Running as intended: all services up, or only jobs that did not fail. */
+    /** As intended: all services up, only jobs that did not fail, or stopped for good. */
     public boolean healthy() {
-        return state == State.RUNNING || state == State.IDLE;
+        return state == State.RUNNING || state == State.IDLE || state == State.RETIRED;
     }
 }

@@ -34,6 +34,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.doco.model.Run;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.ScheduledJob;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.StackService;
 import io.github.stefanrichterhuber.dococd.dashboard.doco.model.SyncWindowReport;
+import io.github.stefanrichterhuber.dococd.dashboard.git.DeployConfigs;
 import io.github.stefanrichterhuber.dococd.dashboard.metrics.MetricsScraper;
 import io.github.stefanrichterhuber.dococd.dashboard.prometheus.AlertsMonitor;
 import io.github.stefanrichterhuber.dococd.dashboard.signals.Signals;
@@ -74,13 +75,15 @@ public class InstanceMonitor {
     private final Annotations annotations;
     private final AlertsMonitor alerts;
     private final Signals signals;
+    private final DeployConfigs deployConfigs;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     /** Instance id to the time its stacks are asked for again (swarm: auto, after a "not a Swarm manager" answer). */
     private final Map<String, Instant> noSwarmUntil = new ConcurrentHashMap<>();
 
     @Inject
     public InstanceMonitor(Registry registry, DocoCdClients clients, SnapshotStore store, MetricsScraper metrics,
-            Annotations annotations, AlertsMonitor alerts, Signals signals) {
+            Annotations annotations, AlertsMonitor alerts, Signals signals, DeployConfigs deployConfigs) {
+        this.deployConfigs = deployConfigs;
         this.alerts = alerts;
         this.signals = signals;
         this.registry = registry;
@@ -269,7 +272,8 @@ public class InstanceMonitor {
         if (section.data() == null) {
             return section;
         }
-        List<ProjectRow> rows = section.data().stream().map(r -> annotations.annotate(def, r, jobs)).toList();
+        List<ProjectRow> rows = section.data().stream()
+                .map(r -> annotations.annotate(def, retirement(def, r), jobs)).toList();
         return new Section<>(rows, section.error(), section.status(), section.permission());
     }
 
@@ -279,7 +283,13 @@ public class InstanceMonitor {
      */
     public ProjectRow row(InstanceDef def, String context, ComposeProject p, List<ComposeContainer> containers,
             List<ScheduledJob> jobs) {
-        return annotations.annotate(def, plainRow(context, p, containers), jobs);
+        return annotations.annotate(def, retirement(def, plainRow(context, p, containers)), jobs);
+    }
+
+    private ProjectRow retirement(InstanceDef def, ProjectRow row) {
+        DeployConfigs.Projects declared = row.repository() == null ? null
+                : registry.repositoryNamed(row.repository()).map(r -> deployConfigs.get(r.id())).orElse(null);
+        return Retirement.apply(row, def.retired(), declared);
     }
 
     private ProjectRow plainRow(String context, ComposeProject p, List<ComposeContainer> containers) {

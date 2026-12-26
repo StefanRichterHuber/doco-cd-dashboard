@@ -233,6 +233,45 @@ public class RegistryTest {
     }
 
     @Test
+    void deployConfigIsDerivedFromTheCloneUrl() {
+        assertTrue(registry(valid()).repository("app").orElseThrow().deployConfig().isEmpty());
+        Map<String, String> p = valid();
+        p.put("dashboard.repositories.app.deploy-config.path", "/deploy/.doco-cd.yml");
+        p.put("dashboard.repositories.gt.url", "https://git.example.com/git/acme/app.git");
+        p.put("dashboard.repositories.gt.deploy-config.path", ".doco-cd.yml");
+        p.put("dashboard.repositories.gt.deploy-config.type", "gitea");
+        p.put("dashboard.repositories.gt.deploy-config.api-url", "https://git.example.com/git/api/v1");
+        Registry r = registry(p);
+        var github = r.repository("app").orElseThrow().deployConfig().orElseThrow();
+        assertEquals("https://api.github.com", github.apiUrl().toString());
+        assertEquals("acme/app", github.repository());
+        assertEquals("deploy/.doco-cd.yml", github.path());
+        var gitea = r.repository("gt").orElseThrow().deployConfig().orElseThrow();
+        assertEquals("https://git.example.com/git/api/v1", gitea.apiUrl().toString());
+        assertEquals("acme/app", gitea.repository());
+    }
+
+    @Test
+    void deployConfigAndRetiredAreValidated() {
+        Map<String, String> p = valid();
+        p.put("dashboard.instances.a.retired", "wiki,traefik/authelia,a/b/c");
+        p.put("dashboard.repositories.ssh.url", "git@git.local:acme/app.git");
+        p.put("dashboard.repositories.ssh.deploy-config.path", ".doco-cd.yml");
+        p.put("dashboard.repositories.gt.url", "https://git.local/acme/app.git");
+        p.put("dashboard.repositories.gt.auth.token", "t");
+        p.put("dashboard.repositories.gt.deploy-config.path", "/");
+        p.put("dashboard.repositories.gt.deploy-config.type", "gitea");
+        p.put("dashboard.repositories.gt.deploy-config.api-url", "http://git.local/api/v1");
+        String m = assertThrows(ConfigurationException.class, () -> registry(p)).getMessage();
+        assertTrue(m.contains("dashboard.instances.a.retired: 'a/b/c' must be a project or project/service"), m);
+        assertFalse(m.contains("'wiki'") || m.contains("'traefik/authelia'"), m);
+        assertTrue(m.contains("ssh.deploy-config needs an HTTPS clone URL"), m);
+        assertTrue(m.contains("ssh.deploy-config.type is required for git.local"), m);
+        assertTrue(m.contains("gt.deploy-config.path must name a file"), m);
+        assertTrue(m.contains("gt.deploy-config: refusing to send the token over plain HTTP"), m);
+    }
+
+    @Test
     void thePublishedHostDefaultsToTheInstanceHost() {
         assertEquals("cd.example.com", registry(valid()).instance("a").orElseThrow().publishedHost().orElseThrow());
 

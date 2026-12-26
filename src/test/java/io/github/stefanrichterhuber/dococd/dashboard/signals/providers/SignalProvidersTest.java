@@ -91,6 +91,42 @@ class SignalProvidersTest {
     }
 
     @Test
+    void retiredServicesAreInfoOncePerProject() {
+        var web = container("wiki-web-1", "web", "exited", null, 137, Map.of()).withRetired("no longer in .doco-cd.yml");
+        var db = container("wiki-db-1", "db", "exited", null, 2, Map.of()).withRetired("no longer in .doco-cd.yml");
+        var s = snapshot().projects(project("wiki", web, db),
+                project("traefik", container("traefik", "traefik", "running", null, 0, Map.of()),
+                        container("authelia", "authelia", "exited", null, 1, Map.of())
+                                .withRetired("listed as retired")));
+        assertEquals(List.of("info wiki/null: Retired – Stopped and no longer in .doco-cd.yml; remove its containers"
+                + " when they are no longer needed",
+                "info traefik/authelia: Retired – authelia is stopped and listed as retired; remove its containers"
+                        + " when they are no longer needed"),
+                lines(new ContainerSignals().signals(s.source())));
+    }
+
+    @Test
+    void aFailedJobOfARetiredProjectStillShows() {
+        var web = container("wiki-web-1", "web", "exited", null, 0, Map.of()).withRetired("listed as retired");
+        var s = snapshot().projects(project("wiki", web, job("wiki-backup-1", "backup", "exited", 1))).jobs(null);
+        assertEquals(List.of("info", "warning"), new ContainerSignals().signals(s.source()).signals().stream()
+                .map(x -> x.severity().name().toLowerCase()).toList());
+    }
+
+    @Test
+    void aRetiredProjectIsNotBehindItsBranch() {
+        var web = container("shop-web-1", "web", "exited", null, 0, Map.of());
+        var stopped = snapshot().projects(
+                managed("shop", "git.example.com/acme/shop", "refs/heads/main", OLD, web));
+        var retired = snapshot().projects(managed("shop", "git.example.com/acme/shop", "refs/heads/main", OLD,
+                web.withRetired("no longer in .doco-cd.yml")));
+        assertEquals(1, new DeploySignals().signals(stopped.source(AlertsMonitor.State.NONE,
+                n -> head("refs/heads/main"))).signals().size());
+        assertTrue(new DeploySignals().signals(retired.source(AlertsMonitor.State.NONE,
+                n -> head("refs/heads/main"))).signals().isEmpty());
+    }
+
+    @Test
     void jobContainersCountOnlyWithoutDocoCdsJobList() {
         var s = snapshot().projects(project("shop", container("shop-app-1", "app", "running", null, 0, Map.of()),
                 job("shop-backup-1", "backup", "exited", 1)));

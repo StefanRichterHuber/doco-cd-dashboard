@@ -132,6 +132,8 @@ export interface Container {
   /** Published ports (not the ones only exposed). */
   ports?: PortBinding[];
   annotations?: Annotation[];
+  /** Stopped for good (not down): why the server says so. */
+  retired?: string;
 }
 
 export interface Project {
@@ -149,11 +151,14 @@ export interface Project {
   /** Project-wide annotations, such as links to the repository and the deployed commit. */
   annotations?: Annotation[];
   /** From the containers; scheduled job containers only count when their last run failed. */
-  state: 'RUNNING' | 'IDLE' | 'DEGRADED' | 'STOPPED' | 'UNKNOWN';
+  state: 'RUNNING' | 'IDLE' | 'DEGRADED' | 'STOPPED' | 'RETIRED' | 'UNKNOWN';
+  /** Without the retired ones. */
   services: number;
   servicesRunning: number;
   jobs: number;
   jobsFailed: number;
+  /** Services stopped for good. */
+  retired: number;
 }
 
 export interface StackService {

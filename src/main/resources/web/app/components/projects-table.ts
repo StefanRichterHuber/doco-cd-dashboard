@@ -205,7 +205,7 @@ export class ProjectsTable extends LitElement {
         : html`<div class="scroll"><table class="cards">
             <thead><tr>
               ${th('Project', 'name')}
-              ${th('Status', 'status', '', 'Sorted worst first: stopped, degraded, unknown, running, idle')}
+              ${th('Status', 'status', '', 'Sorted worst first: stopped, degraded, unknown, running, idle, retired')}
               ${multiContext ? html`<th>Context</th>` : nothing}
               ${th('Repository', 'repository')}
               ${th('Revision', 'revision')}
@@ -255,14 +255,16 @@ export class ProjectsTable extends LitElement {
 }
 
 /** Status order for sorting: ascending puts the projects that need attention first. */
-const STATE_ORDER: Record<Project['state'], number> = { STOPPED: 0, DEGRADED: 1, UNKNOWN: 2, RUNNING: 3, IDLE: 4 };
+const STATE_ORDER: Record<Project['state'], number> = {
+  STOPPED: 0, DEGRADED: 1, UNKNOWN: 2, RUNNING: 3, IDLE: 4, RETIRED: 5,
+};
 
 const SHOW: ShowOption<Project>[] = [
   { value: 'managed', label: 'Deployed by doco-cd', group: 'source', test: (p) => !!p.repository },
   { value: 'unmanaged', label: 'Not deployed by doco-cd', group: 'source', test: (p) => !p.repository },
   { value: 'healthy', label: 'Healthy', group: 'health', test: projectHealthy },
   { value: 'unhealthy', label: 'Unhealthy', group: 'health', test: (p) => !projectHealthy(p) },
-  { value: 'services', label: 'With services', group: 'kind', test: (p) => p.services > 0 },
+  { value: 'services', label: 'With services', group: 'kind', test: (p) => p.services + p.retired > 0 },
   { value: 'jobs', label: 'With scheduled jobs', group: 'kind', test: (p) => p.jobs > 0 },
 ];
 

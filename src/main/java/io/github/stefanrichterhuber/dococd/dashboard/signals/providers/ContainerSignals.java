@@ -2,6 +2,7 @@ package io.github.stefanrichterhuber.dococd.dashboard.signals.providers;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 import jakarta.annotation.Priority;
@@ -17,7 +18,7 @@ import io.github.stefanrichterhuber.dococd.dashboard.signals.SignalSource;
 
 /**
  * Containers and Swarm services as Docker reports them: a failing health check, a service that does not run or keeps
- * restarting, a stopped project, Swarm services with fewer tasks than wanted or a rolled back update. Scheduled job
+ * restarting, a stopped project, services stopped for good (info), Swarm services with fewer tasks than wanted or a rolled back update. Scheduled job
  * containers count only when doco-cd's job list is not available (otherwise see {@link JobSignals}).
  */
 @Singleton
@@ -26,6 +27,8 @@ public class ContainerSignals implements SignalProvider {
 
     private static final Set<String> UPDATE_PROBLEMS = Set.of("paused", "rollback_started", "rollback_paused",
             "rollback_completed");
+
+    private static final String CLEAN_UP = "; remove its containers when they are no longer needed";
 
     @Override
     public String id() {
@@ -42,7 +45,22 @@ public class ContainerSignals implements SignalProvider {
                         .detail("No service of the project runs").subject("stopped").build());
                 continue;
             }
+            if (p.allRetired()) {
+                String reason = p.containers().stream().map(ContainerRow::retired).filter(Objects::nonNull)
+                        .findFirst().orElseThrow();
+                result.add(Signal.about(id(), Severity.INFO, "Retired").project(p.context(), p.name())
+                        .detail("Stopped and " + reason + CLEAN_UP).subject("retired").build());
+            }
             for (ContainerRow c : p.containers()) {
+                if (c.retired() != null) {
+                    if (!p.allRetired()) {
+                        result.add(Signal.about(id(), Severity.INFO, "Retired")
+                                .detail(name(c) + " is stopped and " + c.retired() + CLEAN_UP)
+                                .project(p.context(), p.name()).service(c.service() != null ? c.service() : c.name())
+                                .subject(c.name()).build());
+                    }
+                    continue;
+                }
                 Signal signal = container(p, c, jobsKnown);
                 if (signal != null) {
                     result.add(signal);

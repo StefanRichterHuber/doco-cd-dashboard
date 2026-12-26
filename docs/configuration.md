@@ -132,6 +132,7 @@ All keys are under `dashboard:`.
 | `.tls.insecure` | `false` | Accept any certificate (testing only) |
 | `.published-host` | host of `.url`, none for a single-label name such as `doco-cd` | Host or IP address that published ports are reachable at; port links use it (see [Annotations](annotations.md)) |
 | `.hide-unmanaged-projects` | `hide-unmanaged-projects` | The same for this instance only |
+| `.retired` | – | Projects (`project`) and services (`project/service`) that were stopped for good; see [Retired services](signals.md#retired-services) |
 | **`repositories.<id>`** | | A Git repository deployed by the instances |
 | `.name` | id | Display name |
 | `.url` | required | Clone URL, as doco-cd uses it (HTTPS or SSH) |
@@ -140,6 +141,8 @@ All keys are under `dashboard:`.
 | `.auth.token` / `.auth.token-file` | – | Access token for a private repository (HTTPS only) |
 | `.auth.username` | `x-access-token` | User name sent with the token. GitHub: `x-access-token`, GitLab: `oauth2`, Gitea/Forgejo: any |
 | `.auth.allow-insecure` | `false` | Allow sending the token over plain HTTP (also the issue token) |
+| `.deploy-config.path` | – | The doco-cd deploy config that lists all projects of the repository, e.g. `.doco-cd.yml`; stopped projects it no longer lists show as [retired](signals.md#retired-services). Needs an HTTPS `.url` |
+| `.deploy-config.type`, `.deploy-config.api-url` | from the clone URL, like `.issues` | The kind of Git host (required unless github.com or gitlab.com) and its API |
 | `.issues.token` / `.issues.token-file` | – | A token that may write issues; turns issues on for the repository (see [Issues and reactions](reactions.md)) |
 | `.issues.type` | from the host: `github` for github.com, `gitlab` for gitlab.com | `gitea` (also Forgejo), `github` or `gitlab` |
 | `.issues.api-url`, `.issues.path` | from the clone URL | The host's API and the repository's path on it (`owner/name`) |

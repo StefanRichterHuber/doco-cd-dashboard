@@ -30,7 +30,7 @@ The "Needs attention" figure on the overview counts the critical and warning sig
 | Id | Looks at | Signals |
 | --- | --- | --- |
 | `connection` | The instance | doco-cd does not answer (critical), or some of its API calls fail, e.g. for a missing key permission (warning) |
-| `container` | Containers and Swarm services | Health check failing, not running or restarting (critical); a whole project stopped (warning); a container that exited with code 0, such as an init container (info); Swarm services with missing tasks, or whose update was paused or rolled back |
+| `container` | Containers and Swarm services | Health check failing, not running or restarting (critical); a whole project stopped (warning); a container that exited with code 0, such as an init container, or a [retired service](#retired-services) (info); Swarm services with missing tasks, or whose update was paused or rolled back |
 | `jobs` | doco-cd's scheduled jobs | Last run failed, or the schedule is invalid (warning) |
 | `alerts` | Your Prometheus alerts (see [Alerts](alerts.md)) | By severity, see above. Alerts of no project doco-cd runs are about the host |
 | `deploy` | doco-cd's runs, the Git repositories | The newest run that deployed the project failed (warning); the deployed commit is not the head of the configured branch (info) |
@@ -40,6 +40,48 @@ The "Needs attention" figure on the overview counts the critical and warning sig
 `logs` and `checks` ask another system. They run once a minute (`signals.interval`) instead of on every refresh. When
 a provider cannot check, for example because VictoriaLogs does not answer, the list says so as an info signal of the
 instance.
+
+## Retired services
+
+A service that was stopped for good, for example because it moved to another host, is not a problem, even while its
+containers stay as a rollback copy. The exit code cannot tell it from a crash: `docker stop` leaves 0, 143, 137 or
+anything else the program returns. The dashboard therefore looks at what should run. A stopped service is **retired**
+when one of these holds:
+
+- **Git no longer lists its project.** No service of the project runs, doco-cd deployed it, and the repository's deploy
+  config does not name it any more. This needs `deploy-config` on the repository:
+
+  ```yaml
+  dashboard:
+    repositories:
+      infra:
+        url: https://git.example.com/acme/infra.git
+        reference: main
+        deploy-config:
+          path: .doco-cd.yml
+          type: gitea     # gitea (also Forgejo), github, gitlab; found for github.com, gitlab.com
+  ```
+
+- **The configuration lists it**, for services doco-cd never deployed:
+
+  ```yaml
+  dashboard:
+    instances:
+      nas:
+        retired: [old-wiki, traefik/authelia]   # a project, or project/service
+  ```
+
+Retired services show as info with a grey badge, do not count as down, and the project is not reported as behind its
+branch. Once a retired service runs again, it is judged like any other.
+
+- Set `deploy-config` only if that file lists **all** projects deployed from the repository. Projects declared
+  elsewhere (`.doco-cd.<target>.yml`, inline in `POLL_CONFIG`, a `repository_url` in another repository) would show as
+  retired when they are down.
+- The file is read with the repository's `auth` token when the branch has a new commit (checked every
+  `health.git-interval`). If it cannot tell all projects (auto-discovery, invalid YAML, missing), or was not read yet,
+  stopped projects stay warnings.
+- Scheduled jobs are never retired: doco-cd keeps starting their containers as long as they exist. Remove them with
+  `docker rm` when a project moves.
 
 ## Tenants
 

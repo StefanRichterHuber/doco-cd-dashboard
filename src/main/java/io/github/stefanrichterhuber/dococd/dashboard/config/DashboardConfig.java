@@ -237,6 +237,12 @@ public interface DashboardConfig {
         /** Leave out the projects doco-cd did not deploy; dashboard.hide-unmanaged-projects when missing. */
         Optional<Boolean> hideUnmanagedProjects();
 
+        /**
+         * Projects ("project") and services ("project/service") that were stopped for good, e.g. after a move to
+         * another host. While they are stopped they show as retired instead of as a problem.
+         */
+        Optional<List<String>> retired();
+
         /** Docker contexts to query on this instance. */
         @WithDefault("default")
         List<String> contexts();
@@ -330,6 +336,24 @@ public interface DashboardConfig {
 
         /** Opening issues in this repository (from the UI and on alerts). Off when missing. */
         Optional<RepositoryIssues> issues();
+
+        /**
+         * The doco-cd deploy config that lists all projects deployed from this repository. When set, a stopped project
+         * the file no longer lists shows as retired. Off when missing.
+         */
+        Optional<DeployConfigFile> deployConfig();
+    }
+
+    /** Where to read a repository's deploy config, with the repository's token (auth.token). */
+    interface DeployConfigFile {
+        /** Path in the repository, e.g. .doco-cd.yml. */
+        String path();
+
+        /** gitea (also Forgejo), github or gitlab. Derived for github.com and gitlab.com. */
+        Optional<IssueHost> type();
+
+        /** Base URL of the host's API; derived like {@link RepositoryIssues#apiUrl()}. */
+        Optional<String> apiUrl();
     }
 
     /** How the dashboard opens issues in a repository: the Git host's API and a token that may write issues. */

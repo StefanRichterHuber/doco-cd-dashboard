@@ -275,6 +275,8 @@ export function projectBadge(p: Project): { variant: string; label: string } {
       return { variant: 'success', label: p.jobs === 1 ? 'scheduled job' : `${p.jobs} scheduled jobs` };
     case 'DEGRADED':
       return { variant: 'warning', label: p.services === 0 ? failed : withJobs(services) };
+    case 'RETIRED':
+      return { variant: 'neutral', label: withJobs(`retired(${p.retired})`) };
     case 'STOPPED':
       return { variant: 'danger', label: withJobs(services) };
     default:
@@ -298,6 +300,7 @@ export function containerBadge(c: Container): { variant: string; label: string }
         return { variant: 'danger', label: `job ${c.state ?? 'unknown'}` };
     }
   }
+  if (c.retired) return { variant: 'neutral', label: 'retired' };
   return {
     variant: containerVariant(c.state, c.health),
     label: [c.state, c.health].filter(Boolean).join(', ') || 'unknown',
@@ -306,7 +309,7 @@ export function containerBadge(c: Container): { variant: string; label: string }
 
 /**
  * Whether a container runs as intended: a scheduled job unless its last run failed (as ProjectRow.jobFailed on the
- * server), a service when it runs and is not unhealthy.
+ * server), a service when it runs and is not unhealthy, or was stopped for good.
  */
 export function containerHealthy(c: Container): boolean {
   if (c.job) {
@@ -314,10 +317,10 @@ export function containerHealthy(c: Container): boolean {
       || c.state === 'dead' || c.state === 'restarting';
     return !failed;
   }
-  return c.state === 'running' && c.health !== 'unhealthy';
+  return !!c.retired || (c.state === 'running' && c.health !== 'unhealthy');
 }
 
-/** A project runs as intended: all services up, or only jobs that did not fail (ProjectRow.healthy). */
+/** A project is as intended: all services up, only jobs that did not fail, or retired (ProjectRow.healthy). */
 export function projectHealthy(p: Project): boolean {
-  return p.state === 'RUNNING' || p.state === 'IDLE';
+  return p.state === 'RUNNING' || p.state === 'IDLE' || p.state === 'RETIRED';
 }

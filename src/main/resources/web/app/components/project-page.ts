@@ -277,7 +277,8 @@ export class ProjectPage extends LiveElement<ProjectView> {
                   (c) => html`<tr class="container ${c.annotations?.length ? 'has-annotations' : ''}">
                     <td class="grow"><strong>${c.service ?? c.name}</strong>${c.job ? html` <span class="muted small">scheduled job</span>` : nothing}<div class="muted small">${c.name}</div></td>
                     <td><dcd-status variant=${containerBadge(c).variant} label=${containerBadge(c).label}></dcd-status>
-                      ${c.state === 'exited' && c.exitCode != null ? html`<div class="muted small">exit code ${c.exitCode}</div>` : nothing}</td>
+                      ${c.state === 'exited' && c.exitCode != null ? html`<div class="muted small">exit code ${c.exitCode}</div>` : nothing}
+                      ${c.retired ? html`<div class="muted small">${c.retired}</div>` : nothing}</td>
                     <td class="mono wrap" data-label="Image">${c.image ?? '–'}</td>
                     <td class="small" data-label="Status">${c.status ?? ''}</td>
                     <td class="small" data-label="Networks">${(c.networks ?? []).join(', ') || '–'}</td>
